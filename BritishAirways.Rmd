@@ -1,0 +1,2580 @@
+---
+title: "British Airways – Flight Data Analysis and Lounge Eligibility Estimation"
+author: "Data Science Portfolio"
+date: "2026"
+output:
+  html_document: default
+  pdf_document: default
+---
+
+
+```{r}
+library(readxl)
+library(dplyr)
+library(ggplot2)
+library(tidyr)
+library(janitor)
+library(skimr)
+library(writexl)
+library(rstatix)
+
+```
+
+```{r}
+data <- read_excel("British Airways Summer Schedule Dataset - Forage Data Science Task 1.xlsx")
+```
+
+```{r}
+dim(data)
+names(data)
+head(data)
+str(data)
+colnames(data)
+```
+```{r}
+summary(data)
+skim(data)
+
+```
+```{r}
+colSums(is.na(data))
+```
+```{r}
+sum(is.na(data))
+sum(duplicated(data))
+sum(duplicated(data[c("FLIGHT_DATE", "FLIGHT_NO")]))
+```
+```{r}
+table(data$HAUL)
+table(data$TIME_OF_DAY)
+table(data$ARRIVAL_REGION)
+table(data$AIRCRAFT_TYPE)
+```
+-sekitar 40,25% Penerbangan merupakah long-haul, sedangkan 59,75% merupakan short-haul
+-Morning merupakah kategori dengan jumlah penerbangan paling banyak
+-Jenis pesawat A320 mrupakan jenis pesawat paling banyak digunakan
+-wilayah tujuan paling banyak ke Europe
+```{r}
+summary(data[, c(
+  "FIRST_CLASS_SEATS",
+  "BUSINESS_CLASS_SEATS",
+  "ECONOMY_SEATS",
+  "TIER1_ELIGIBLE_PAX",
+  "TIER2_ELIGIBLE_PAX",
+  "TIER3_ELIGIBLE_PAX"
+)])
+```
+Ada hal menarik: median FIRST_CLASS_SEATS adalah 0. Artinya setidaknya separuh observasi tidak memiliki kursi First Class.
+
+```{r}
+duplicate_check <- data %>%
+  group_by(FLIGHT_DATE, FLIGHT_NO) %>%
+  filter(n() > 1) %>%
+  arrange(FLIGHT_DATE, FLIGHT_NO) %>%
+  ungroup()
+
+duplicate_check %>%
+  select(
+    FLIGHT_DATE,
+    FLIGHT_NO,
+    DEPARTURE_STATION_CD,
+    ARRIVAL_STATION_CD,
+    ARRIVAL_COUNTRY,
+    AIRCRAFT_TYPE
+  )
+nrow(duplicate_check)
+```
+```{r}
+duplicate_check %>%
+  arrange(FLIGHT_DATE, FLIGHT_NO, FLIGHT_TIME) %>%
+  print(n = 40, width = Inf)
+```
+```{r}
+
+duplicate_check %>%
+  count(FLIGHT_DATE, FLIGHT_NO, name = "jumlah_observasi") %>%
+  arrange(desc(jumlah_observasi))
+
+```
+```{r}
+
+duplicate_check %>%
+  count(
+    FLIGHT_DATE,
+    FLIGHT_NO,
+    name = "jumlah_observasi"
+  ) %>%
+  summarise(
+    jumlah_kelompok = n(),
+    jumlah_minimum = min(jumlah_observasi),
+    jumlah_maksimum = max(jumlah_observasi),
+    total_baris = sum(jumlah_observasi)
+  )
+
+```
+
+```{r}
+
+# Menghitung jumlah penerbangan berdasarkan waktu
+flight_time <- data %>%
+  count(TIME_OF_DAY, name = "total_flight")
+
+flight_time$TIME_OF_DAY<- factor(
+  flight_time$TIME_OF_DAY,
+  levels = c(
+    "Morning",
+    "Lunchtime",
+    "Afternoon",
+    "Evening"
+  )
+)
+# Membuat visualisasi
+ggplot(
+  flight_time,
+  aes(x = TIME_OF_DAY, y = total_flight)
+) +
+  geom_col(fill = "steelblue") +
+  labs(
+    title = "Flight Distribution by Time of Day",
+    x = "Time of Day",
+    y = "Number of Flights"
+  ) +
+  theme_minimal()
+
+```
+1. Morning merupakan periode dengan penerbangan terbanyak, yaitu 35,30%.
+2. Evening menempati urutan kedua dengan 29,73%.
+3. Lunchtime merupakan periode dengan penerbangan paling sedikit, yaitu 11,92%.
+4. Terdapat perbedaan distribusi penerbangan yang cukup jelas berdasarkan waktu keberangkatan.
+```{r}
+flight_haul <- data %>%
+  count(HAUL, name = "total_flight")
+ggplot(
+  flight_haul,
+  aes(x = HAUL, y = total_flight)
+  ) +
+  geom_col(fill = "darkcyan") +
+  labs(
+    title = "Flight Distribution by Haul",
+    x = "Flight Type",
+    y = "Total Flight"
+  ) +
+  theme_minimal()
+```
+
+1. Penerbangan short-haul mendominasi dataset dengan proporsi 59,75%.
+2. Penerbangan long-haul mencakup 40,25% dari seluruh penerbangan.
+3. Jumlah penerbangan short-haul lebih banyak 1.950 dibandingkan long-haul.
+
+```{r}
+flight_region <- data %>%
+  count(ARRIVAL_REGION, name = "total_flight")%>%
+  arrange(desc(total_flight))
+
+flight_region
+```
+```{r}
+ggplot(
+  flight_region,
+  aes(
+    x = reorder(ARRIVAL_REGION, total_flight), 
+    y = total_flight))+
+  geom_col(fill = "blue")+
+  coord_flip()+
+  labs(
+    title = "Flight Distribution by Arrival Region",
+    x = "Arrival Region",
+    y = "Total Flight"
+  ) +
+  theme_minimal()
+```
+Distribusi tersebut menunjukkan bahwa sebagian besar penerbangan dalam dataset menuju Europe. Informasi ini dapat digunakan sebagai salah satu dasar pengelompokan penerbangan untuk memperkirakan kebutuhan lounge.
+
+Namun, kita belum bisa menentukan wilayah dengan permintaan lounge tertinggi hanya dari jumlah penerbangannya.
+
+```{r}
+colnames(data)
+```
+
+```{r}
+seat_summary <- data %>%
+  summarise(
+    total_first_class = sum(FIRST_CLASS_SEATS),
+    total_economy_class = sum(ECONOMY_SEATS),
+    total_business_class = sum(BUSINESS_CLASS_SEATS),
+    
+    total_tier1 = sum(TIER1_ELIGIBLE_PAX),
+    total_tier2 = sum(TIER2_ELIGIBLE_PAX),
+    total_tier3 = sum(TIER3_ELIGIBLE_PAX)
+  )
+seat_summary
+```
+
+```{r}
+total_seats <- sum(
+  data$ECONOMY_SEATS,
+  data$BUSINESS_CLASS_SEATS,
+  data$FIRST_CLASS_SEATS
+)
+
+eligibility_summary <- data.frame(
+  tier = c("Tier 1", "Tier 2", "Tier 3"),
+  eligible_passenger = c(
+    sum(data$TIER1_ELIGIBLE_PAX),
+    sum(data$TIER2_ELIGIBLE_PAX),
+    sum(data$TIER3_ELIGIBLE_PAX)
+  )
+)
+
+eligibility_summary$Percentage <- 
+  eligibility_summary$eligible_passenger / total_seats* 100
+
+eligibility_summary
+
+```
+```{r}
+
+# Melihat total kapasitas kursi
+seat_summary
+
+# Menghitung rata-rata kapasitas per penerbangan
+data %>%
+  summarise(
+    avg_first_class = mean(FIRST_CLASS_SEATS),
+    avg_business = mean(BUSINESS_CLASS_SEATS),
+    avg_economy = mean(ECONOMY_SEATS),
+    avg_total_seats = mean(
+      FIRST_CLASS_SEATS +
+      BUSINESS_CLASS_SEATS +
+      ECONOMY_SEATS
+    )
+  )
+
+```
+rata2 satu penerbangan mmiliki 255 kursi
+
+```{r}
+total_seats
+```
+```{r}
+# Menghitung total kapasitas kursi per penerbangan
+data_eligibility <- data %>%
+  mutate(
+    TOTAL_SEATS = FIRST_CLASS_SEATS +
+                  BUSINESS_CLASS_SEATS +
+                  ECONOMY_SEATS
+  )
+
+# Menghitung eligibility berdasarkan waktu
+eligibility_time <- data_eligibility %>%
+  group_by(TIME_OF_DAY) %>%
+  summarise(
+    total_flights = n(),
+
+    total_seats = sum(TOTAL_SEATS),
+
+    tier1_pax = sum(TIER1_ELIGIBLE_PAX),
+    tier2_pax = sum(TIER2_ELIGIBLE_PAX),
+    tier3_pax = sum(TIER3_ELIGIBLE_PAX),
+
+    tier1_pct = tier1_pax / total_seats * 100,
+    tier2_pct = tier2_pax / total_seats * 100,
+    tier3_pct = tier3_pax / total_seats * 100,
+
+    .groups = "drop"
+  )
+
+# Menampilkan hasil
+eligibility_time
+```
+Waktu penerbangan belum menunjukkan perbedaan eligibility yang besar. Artinya, waktu keberangkatan mungkin bukan faktor utama yang membedakan proporsi penumpang eligible.
+
+Namun, kita belum bisa menganggap pengaruhnya tidak signifikan secara statistik hanya berdasarkan perbandingan persentase.
+
+```{r}
+
+# Menghitung eligibility berdasarkan haul
+eligibility_haul <- data_eligibility %>%
+  group_by(HAUL) %>%
+  summarise(
+    total_flights = n(),
+
+    total_seats = sum(TOTAL_SEATS),
+
+    tier1_pax = sum(TIER1_ELIGIBLE_PAX),
+    tier2_pax = sum(TIER2_ELIGIBLE_PAX),
+    tier3_pax = sum(TIER3_ELIGIBLE_PAX),
+
+    tier1_pct = tier1_pax / total_seats * 100,
+    tier2_pct = tier2_pax / total_seats * 100,
+    tier3_pct = tier3_pax / total_seats * 100,
+
+    .groups = "drop"
+  )
+
+# Menampilkan hasil
+eligibility_haul
+```
+```{r}
+haul_plot <- eligibility_haul %>%
+  select(HAUL, tier1_pct, tier2_pct, tier3_pct) %>%
+  pivot_longer(
+    cols = c(tier1_pct, tier2_pct, tier3_pct),
+    names_to = "Tier",
+    values_to = "Percentage"
+  )
+ggplot(
+  haul_plot,
+  aes(
+    x = HAUL, 
+    y = Percentage, fill = Tier
+  ))+
+  geom_col(position = "dodge")+
+  labs(
+    title = "Lounge Eligibility by Flight Haul",
+    x = "Flight Type",
+    y = "Eligibility Percentage (%)",
+    fill = "Lounge Tier"
+  ) +
+  theme_minimal()
+```
+```{r}
+# Menghitung eligibility berdasarkan region
+eligibility_region <- data_eligibility %>%
+  group_by(ARRIVAL_REGION) %>%
+  summarise(
+    total_flights = n(),
+
+    total_seats = sum(TOTAL_SEATS),
+
+    tier1_pax = sum(TIER1_ELIGIBLE_PAX),
+    tier2_pax = sum(TIER2_ELIGIBLE_PAX),
+    tier3_pax = sum(TIER3_ELIGIBLE_PAX),
+
+    tier1_pct = tier1_pax / total_seats * 100,
+    tier2_pct = tier2_pax / total_seats * 100,
+    tier3_pct = tier3_pax / total_seats * 100,
+
+    .groups = "drop"
+  )
+
+# Menampilkan hasil
+eligibility_region
+```
+```{r}
+region_plot <- eligibility_region %>%
+  select(ARRIVAL_REGION, tier1_pct, tier2_pct, tier3_pct) %>%
+  pivot_longer(
+    cols = c(tier1_pct, tier2_pct, tier3_pct),
+    names_to = "Tier",
+    values_to = "Percentage"
+  )
+ggplot(
+  region_plot,
+  aes(
+    x = reorder(ARRIVAL_REGION, Percentage), 
+    y = Percentage, fill = Tier
+  ))+
+  geom_col(position = "dodge")+
+  coord_flip()+
+  labs(
+    title = "Lounge Eligibility by Arrival Region",
+    x = "Arrival Region",
+    y = "Eligibility Percentage (%)",
+    fill = "Lounge Tier"
+  ) +
+  theme_minimal()
+```
+Temuan utamanya:
+1. Europe mendominasi seluruh tier dengan persentase tertinggi.
+2. North America memiliki eligibility sedikit lebih tinggi daripada Asia dan Middle East untuk Tier 2 dan Tier 3.
+3. Asia memiliki persentase Tier 1 terendah.
+4. Middle East memiliki persentase Tier 3 terendah.
+
+```{r}
+
+# Melihat hubungan Haul dengan Arrival Region
+data_eligibility %>%
+  count(HAUL, ARRIVAL_REGION) %>%
+  arrange(ARRIVAL_REGION, HAUL)
+
+```
+Artinya:
+- Semua penerbangan menuju Asia termasuk LONG.
+- Semua penerbangan menuju Europe termasuk SHORT.
+- Semua penerbangan menuju Middle East termasuk LONG.
+- Semua penerbangan menuju North America termasuk LONG.
+Dengan kata lain, dalam dataset ini, Europe hanya memiliki penerbangan SHORT, sedangkan ketiga wilayah lainnya hanya memiliki penerbangan LONG.
+
+```{r}
+# Memeriksa kolom yang tersedia
+colnames(data_eligibility)
+
+# Memeriksa jumlah penerbangan berdasarkan waktu dan haul
+data_eligibility %>%
+  count(TIME_OF_DAY, HAUL) %>%
+  arrange(TIME_OF_DAY, HAUL)
+```
+
+Beberapa temuan:
+1. Morning memiliki jumlah penerbangan terbanyak, yaitu 3.530 penerbangan.
+2. Lunchtime memiliki jumlah penerbangan paling sedikit, yaitu 1.192 penerbangan.
+3. Pada seluruh kategori waktu, jumlah penerbangan SHORT lebih banyak daripada LONG.
+4. Kedua jenis penerbangan tersedia pada setiap kategori waktu, sehingga perbandingan berdasarkan kombinasi waktu dan Haul dapat dilakukan.
+
+```{r}
+
+# Menghitung eligibility berdasarkan waktu dan haul
+eligibility_lookup <- data_eligibility %>%
+  group_by(TIME_OF_DAY, HAUL) %>%
+  summarise(
+    total_flights = n(),
+    total_seats = sum(TOTAL_SEATS),
+
+    tier1_pax = sum(TIER1_ELIGIBLE_PAX),
+    tier2_pax = sum(TIER2_ELIGIBLE_PAX),
+    tier3_pax = sum(TIER3_ELIGIBLE_PAX),
+
+    tier1_pct = tier1_pax / total_seats * 100,
+    tier2_pct = tier2_pax / total_seats * 100,
+    tier3_pct = tier3_pax / total_seats * 100,
+
+    .groups = "drop"
+  )
+
+# Menampilkan hasil lookup table
+eligibility_lookup
+
+```
+Interpretasinya:
+- SHORT memiliki persentase Tier 1 lebih tinggi daripada LONG pada seluruh kategori waktu.
+- Persentase Tier 1 tertinggi terdapat pada SHORT-Lunchtime (0,3941%).
+- Persentase Tier 1 terendah terdapat pada LONG-Lunchtime (0,1768%).
+
+
+```{r}
+
+# Membuat tabel lookup yang lebih rapi
+eligibility_lookup %>%
+  select(
+    TIME_OF_DAY,
+    HAUL,
+    total_flights,
+    total_seats,
+    tier1_pct,
+    tier2_pct,
+    tier3_pct
+  ) %>%
+  mutate(
+    across(
+      ends_with("_pct"),
+      ~ round(.x, 4)
+    )
+  )
+
+```
+
+A. SHORT memiliki persentase eligibility lebih tinggi daripada LONG.
+
+Pada seluruh kategori waktu, penerbangan SHORT memiliki persentase Tier 1, Tier 2, dan Tier 3 lebih tinggi dibandingkan LONG.
+
+B. Lunchtime SHORT memiliki eligibility tertinggi.
+- Tier 1: 0,3941%
+- Tier 2: 4,5487%
+- Tier 3: 17,2751%
+Artinya, berdasarkan proporsi kursi, kombinasi SHORT-Lunchtime memiliki persentase eligibility tertinggi untuk ketiga tier.
+
+C. LONG memiliki persentase eligibility relatif lebih rendah.
+
+Khususnya LONG-Lunchtime untuk Tier 1 (0,1768%), yang merupakan nilai terendah di antara seluruh kombinasi.
+
+
+
+1. Jumlah penerbangan menunjukkan frekuensi aktivitas penerbangan.
+2. Total seats menunjukkan kapasitas penumpang yang tersedia.
+3. Eligibility percentage menunjukkan proporsi penumpang eligible terhadap kapasitas kursi.
+
+
+```{r}
+# Mengubah tabel menjadi format long
+eligibility_plot <- eligibility_lookup %>%
+  select(TIME_OF_DAY, HAUL, tier1_pct, tier2_pct, tier3_pct) %>%
+  pivot_longer(
+    cols = c(tier1_pct, tier2_pct, tier3_pct),
+    names_to = "Tier",
+    values_to = "Percentage"
+  ) %>%
+  mutate(
+    Tier = recode(
+      Tier,
+      tier1_pct = "Tier 1",
+      tier2_pct = "Tier 2",
+      tier3_pct = "Tier 3"
+    )
+  )
+
+# Membuat visualisasi
+ggplot(
+  eligibility_plot,
+  aes(x = TIME_OF_DAY, y = Percentage, fill = Tier)
+) +
+  geom_col(position = "dodge") +
+  facet_wrap(~ HAUL) +
+  labs(
+    title = "Lounge Eligibility by Time of Day and Flight Haul",
+    x = "Time of Day",
+    y = "Eligibility Percentage (%)",
+    fill = "Lounge Tier"
+  ) +
+  theme_minimal()
+
+```
+```{r}
+
+# Menghitung estimasi penumpang eligible
+eligible_estimation <- eligibility_lookup %>%
+  mutate(
+    estimated_tier1 = round(total_seats * tier1_pct / 100),
+    estimated_tier2 = round(total_seats * tier2_pct / 100),
+    estimated_tier3 = round(total_seats * tier3_pct / 100)
+  )
+
+# Menampilkan hasil
+eligible_estimation %>%
+  select(
+    TIME_OF_DAY,
+    HAUL,
+    total_flights,
+    total_seats,
+    estimated_tier1,
+    estimated_tier2,
+    estimated_tier3
+  )
+
+```
+```{r}
+
+# Ringkasan kelayakan berdasarkan flight haul
+
+haul_summary <- eligible_estimation %>%
+  group_by(HAUL) %>%
+  summarise(
+    total_flights = sum(total_flights),
+    total_seats = sum(total_seats),
+    tier1_eligible = sum(estimated_tier1),
+    tier2_eligible = sum(estimated_tier2),
+    tier3_eligible = sum(estimated_tier3),
+    .groups = "drop"
+  )
+
+# Menghitung persentase eligibility
+haul_summary <- haul_summary %>%
+  mutate(
+    tier1_percentage = tier1_eligible / total_seats * 100,
+    tier2_percentage = tier2_eligible / total_seats * 100,
+    tier3_percentage = tier3_eligible / total_seats * 100
+  )
+
+haul_summary
+
+```
+Temuan utamanya:
+- SHORT memiliki persentase eligibility lebih tinggi daripada LONG pada ketiga tier.
+- Selisih paling besar terlihat pada Tier 3.
+- Artinya, proporsi penumpang eligible berdasarkan kapasitas kursi lebih tinggi pada penerbangan SHORT.
+
+
+```{r}
+
+
+library(tidyr)
+library(ggplot2)
+library(dplyr)
+
+# Mengubah data menjadi format long
+haul_plot <- haul_summary %>%
+  select(HAUL, tier1_percentage,
+         tier2_percentage, tier3_percentage) %>%
+  pivot_longer(
+    cols = c(tier1_percentage,
+             tier2_percentage,
+             tier3_percentage),
+    names_to = "Tier",
+    values_to = "Percentage"
+  ) %>%
+  mutate(
+    Tier = recode(
+      Tier,
+      tier1_percentage = "Tier 1",
+      tier2_percentage = "Tier 2",
+      tier3_percentage = "Tier 3"
+    )
+  )
+
+# Visualisasi
+ggplot(
+  haul_plot,
+  aes(x = HAUL, y = Percentage, fill = Tier)
+) +
+  geom_col(position = "dodge") +
+  geom_text(
+    aes(label = round(Percentage, 2)),
+    position = position_dodge(width = 0.9),
+    vjust = -0.5,
+    size = 3
+  ) +
+  labs(
+    title = "Lounge Eligibility: LONG vs SHORT",
+    x = "Flight Haul",
+    y = "Eligibility Percentage (%)",
+    fill = "Lounge Tier"
+  ) +
+  theme_minimal()
+
+```
+1. SHORT memiliki persentase eligibility lebih tinggi dibandingkan LONG pada seluruh tier.
+2. Tier 3 merupakan kelompok dengan persentase eligibility terbesar pada kedua jenis penerbangan.
+3. Selisih paling besar terdapat pada Tier 3, yaitu sekitar 6,38 poin persentase.
+4. Hal ini menunjukkan bahwa komposisi penumpang eligible pada penerbangan SHORT relatif lebih besar dibandingkan LONG.
+
+
+```{r}
+
+# Memeriksa seluruh nama kolom dataset
+colnames(data)
+
+# Melihat struktur seluruh variabel
+glimpse(data)
+
+```
+```{r}
+
+# Analisis potensi permintaan berdasarkan waktu dan haul
+
+peak_demand <- data %>%
+  group_by(TIME_OF_DAY, HAUL) %>%
+  summarise(
+    total_flights = n(),
+
+    total_seats = sum(
+      FIRST_CLASS_SEATS +
+      BUSINESS_CLASS_SEATS +
+      ECONOMY_SEATS,
+      na.rm = TRUE
+    ),
+
+    tier1_eligible = sum(TIER1_ELIGIBLE_PAX, na.rm = TRUE),
+    tier2_eligible = sum(TIER2_ELIGIBLE_PAX, na.rm = TRUE),
+    tier3_eligible = sum(TIER3_ELIGIBLE_PAX, na.rm = TRUE),
+
+    .groups = "drop"
+  ) %>%
+  mutate(
+    avg_tier1_per_flight = tier1_eligible / total_flights,
+    avg_tier2_per_flight = tier2_eligible / total_flights,
+    avg_tier3_per_flight = tier3_eligible / total_flights
+  )
+
+peak_demand
+
+```
+1. Morning SHORT memiliki volume penerbangan tertinggi.
+- Total penerbangan: 2.069.
+- Tier 1: 1.266 penumpang eligible.
+- Tier 2: 16.230.
+- Tier 3: 62.354.
+2. Morning SHORT memiliki jumlah penumpang eligible Tier 3 tertinggi.
+
+Ini menunjukkan bahwa secara akumulasi, kombinasi waktu Morning dan haul SHORT memiliki potensi volume penumpang eligible terbesar.
+
+3. Lunchtime LONG memiliki volume penerbangan terendah.
+
+Hanya terdapat 435 penerbangan dengan 13.094 penumpang eligible Tier 3.
+
+Namun, perlu dibedakan antara total penumpang dan rata-rata penumpang per penerbangan. Periode dengan jumlah penerbangan sedikit belum tentu memiliki rata-rata penumpang eligible yang rendah.
+
+
+```{r}
+
+# Mengubah data ke format long
+peak_plot <- peak_demand %>%
+  select(
+    TIME_OF_DAY,
+    HAUL,
+    tier1_eligible,
+    tier2_eligible,
+    tier3_eligible
+  ) %>%
+  pivot_longer(
+    cols = c(
+      tier1_eligible,
+      tier2_eligible,
+      tier3_eligible
+    ),
+    names_to = "Tier",
+    values_to = "Eligible_Passenger"
+  ) %>%
+  mutate(
+    Tier = recode(
+      Tier,
+      tier1_eligible = "Tier 1",
+      tier2_eligible = "Tier 2",
+      tier3_eligible = "Tier 3"
+    )
+  )
+
+# Membuat grafik
+ggplot(
+  peak_plot,
+  aes(
+    x = TIME_OF_DAY,
+    y = Eligible_Passenger,
+    fill = Tier
+  )
+) +
+  geom_col(position = "dodge") +
+  facet_wrap(~HAUL) +
+  labs(
+    title = "Eligible Passengers by Time of Day and Flight Haul",
+    x = "Time of Day",
+    y = "Number of Eligible Passengers",
+    fill = "Lounge Tier"
+  ) +
+  theme_minimal()
+
+```
+Temuan paling penting adalah:
+1. Morning merupakan periode dengan potensi permintaan lounge terbesar, baik untuk penerbangan LONG maupun SHORT.
+2. Penerbangan SHORT memiliki jumlah penumpang eligible lebih tinggi dibandingkan LONG pada setiap periode waktu.
+3. Lunchtime merupakan periode dengan jumlah penumpang eligible terendah.
+4. Tier 3 merupakan segmen dengan potensi pengguna lounge terbesar.
+
+```{r}
+
+# Menghitung rata-rata penumpang eligible per penerbangan
+average_demand <- peak_demand %>%
+  mutate(
+    avg_tier1 = tier1_eligible / total_flights,
+    avg_tier2 = tier2_eligible / total_flights,
+    avg_tier3 = tier3_eligible / total_flights
+  )
+
+# Menampilkan hasil
+average_demand %>%
+  select(
+    TIME_OF_DAY,
+    HAUL,
+    total_flights,
+    avg_tier1,
+    avg_tier2,
+    avg_tier3
+  ) %>%
+  mutate(
+    across(starts_with("avg_"), ~round(.x, 2))
+  )
+
+```
+A. Tier 1
+- Tertinggi: Lunchtime SHORT (0,71).
+- Terendah: Lunchtime LONG (0,51).
+B. Tier 2
+- Tertinggi: Lunchtime SHORT (8,19).
+- Terendah: Afternoon SHORT (7,76).
+C. Tier 3
+- Tertinggi: Lunchtime SHORT (31,10).
+- Terendah: Afternoon SHORT (29,86).
+
+
+```{r}
+
+# Mengubah data menjadi format long
+average_plot <- average_demand %>%
+  select(
+    TIME_OF_DAY,
+    HAUL,
+    avg_tier1,
+    avg_tier2,
+    avg_tier3
+  ) %>%
+  pivot_longer(
+    cols = starts_with("avg_"),
+    names_to = "Tier",
+    values_to = "Average_Passenger"
+  ) %>%
+  mutate(
+    Tier = recode(
+      Tier,
+      avg_tier1 = "Tier 1",
+      avg_tier2 = "Tier 2",
+      avg_tier3 = "Tier 3"
+    )
+  )
+
+# Membuat grafik
+ggplot(
+  average_plot,
+  aes(
+    x = TIME_OF_DAY,
+    y = Average_Passenger,
+    fill = Tier
+  )
+) +
+  geom_col(position = "dodge") +
+  facet_wrap(~HAUL) +
+  labs(
+    title = "Average Eligible Passengers per Flight",
+    x = "Time of Day",
+    y = "Average Eligible Passengers",
+    fill = "Lounge Tier"
+  ) +
+  theme_minimal()
+
+```
+```{r}
+
+# Menghitung total kapasitas kursi pesawat
+seat_eligibility <- data %>%
+  mutate(
+    TOTAL_SEATS = FIRST_CLASS_SEATS +
+                  BUSINESS_CLASS_SEATS +
+                  ECONOMY_SEATS,
+
+    TOTAL_ELIGIBLE = TIER1_ELIGIBLE_PAX +
+                     TIER2_ELIGIBLE_PAX +
+                     TIER3_ELIGIBLE_PAX,
+
+    ELIGIBILITY_RATE =
+      TOTAL_ELIGIBLE / TOTAL_SEATS * 100
+  )
+
+# Ringkasan proporsi eligible passenger
+seat_eligibility %>%
+  summarise(
+    avg_total_seats = mean(TOTAL_SEATS),
+    avg_eligible = mean(TOTAL_ELIGIBLE),
+    avg_eligibility_rate = mean(ELIGIBILITY_RATE)
+  )
+
+```
+- Setiap penerbangan memiliki rata-rata sekitar 225 kursi.
+- Dari kapasitas tersebut, rata-rata terdapat sekitar 39 penumpang yang memenuhi kriteria lounge.
+- Proporsi eligible passengers terhadap kapasitas kursi sekitar 18,64%.
+
+```{r}
+
+haul_eligibility <- seat_eligibility %>%
+  group_by(HAUL) %>%
+  summarise(
+    total_flights = n(),
+    total_seats = sum(TOTAL_SEATS),
+    total_eligible = sum(TOTAL_ELIGIBLE),
+    eligibility_rate =
+      total_eligible / total_seats * 100,
+    .groups = "drop"
+  )
+
+haul_eligibility
+
+```
+
+1. Penerbangan SHORT memiliki eligibility rate sebesar 21,59%, lebih tinggi dibandingkan LONG sebesar 13,41%.
+2. Jumlah eligible passengers pada penerbangan SHORT mencapai 232.242, sedangkan LONG sebanyak 157.568.
+3. Meskipun kapasitas kursi penerbangan LONG lebih besar secara agregat (1.174.569 kursi), proporsi penumpang yang memenuhi kriteria lounge justru lebih rendah.
+4. SHORT memiliki proporsi eligible passengers sekitar 1,61 kali dibandingkan LONG.
+
+
+Temuan ini mengindikasikan bahwa potensi permintaan lounge tidak selalu sejalan dengan jarak penerbangan atau kapasitas pesawat.
+
+Penerbangan SHORT justru menunjukkan proporsi penumpang eligible yang lebih tinggi. Hal ini dapat menjadi pertimbangan dalam perencanaan kapasitas layanan lounge.
+
+Namun, perlu diingat bahwa eligible passengers belum tentu benar-benar menggunakan lounge.
+```{r}
+
+# Analisis eligibility berdasarkan waktu dan flight haul
+time_haul_analysis <- seat_eligibility %>%
+  group_by(TIME_OF_DAY, HAUL) %>%
+  summarise(
+    total_flights = n(),
+    total_seats = sum(TOTAL_SEATS, na.rm = TRUE),
+    total_eligible = sum(TOTAL_ELIGIBLE, na.rm = TRUE),
+    eligibility_rate = total_eligible / total_seats * 100,
+    avg_eligible_per_flight = total_eligible / total_flights,
+    .groups = "drop"
+  ) %>%
+  arrange(desc(total_eligible))
+
+# Menampilkan hasil
+time_haul_analysis
+
+```
+- Morning–SHORT menghasilkan jumlah eligible passengers tertinggi, yaitu 79.850 penumpang.
+- Evening–SHORT menempati posisi kedua dengan 69.887 penumpang.
+- Lunchtime–LONG memiliki jumlah eligible passengers paling rendah, yaitu 16.735 penumpang.
+
+```{r}
+
+library(ggplot2)
+
+ggplot(
+  time_haul_analysis,
+  aes(x = TIME_OF_DAY, y = eligibility_rate, fill = HAUL)
+) +
+  geom_col(position = "dodge", width = 0.7) +
+  geom_text(
+    aes(label = round(eligibility_rate, 2)),
+    position = position_dodge(width = 0.7),
+    vjust = -0.4,
+    size = 3
+  ) +
+  labs(
+    title = "Lounge Eligibility Rate by Time of Day and Flight Haul",
+    x = "Time of Day",
+    y = "Eligibility Rate (%)",
+    fill = "Flight Haul"
+  ) +
+  theme_minimal()
+
+```
+- SHORT memiliki eligibility rate lebih tinggi dibandingkan LONG pada seluruh waktu penerbangan.
+- Lunchtime–SHORT memiliki eligibility rate tertinggi sebesar 22,22%.
+- Evening–SHORT berada di urutan kedua sebesar 21,78%.
+- Untuk penerbangan LONG, Morning memiliki eligibility rate tertinggi sebesar 13,63%.
+Hal ini menunjukkan bahwa meskipun jumlah penumpang LONG dan SHORT berbeda, proporsi penumpang yang memenuhi kriteria lounge secara konsisten lebih tinggi pada penerbangan SHORT.
+
+
+```{r}
+
+# Mengurutkan berdasarkan jumlah eligible passengers
+time_haul_analysis %>%
+  arrange(desc(total_eligible))
+
+# Mencari kombinasi dengan eligibility rate tertinggi
+time_haul_analysis %>%
+  arrange(desc(eligibility_rate))
+
+# Mencari rata-rata eligible passengers per flight tertinggi
+time_haul_analysis %>%
+  arrange(desc(avg_eligible_per_flight))
+
+```
+
+```{r}
+
+# Ranking potensi permintaan lounge
+time_haul_ranking <- time_haul_analysis %>%
+  mutate(
+    avg_eligible_per_flight =
+      round(avg_eligible_per_flight, 2),
+    eligibility_rate =
+      round(eligibility_rate, 2)
+  ) %>%
+  arrange(desc(total_eligible)) %>%
+  mutate(
+    rank_demand = row_number()
+  ) %>%
+  select(
+    rank_demand,
+    TIME_OF_DAY,
+    HAUL,
+    total_flights,
+    total_eligible,
+    eligibility_rate,
+    avg_eligible_per_flight
+  )
+
+time_haul_ranking
+
+```
+
+Morning–SHORT memiliki volume eligible passengers tertinggi. Namun, jika dilihat dari eligibility rate, Lunchtime–SHORT justru tertinggi dengan 22,22%.
+
+Jadi, kita memiliki dua perspektif:
+- Volume permintaan terbesar: Morning–SHORT.
+- Proporsi eligible terbesar: Lunchtime–SHORT.
+
+```{r}
+
+# Analisis eligibility berdasarkan arrival region
+region_analysis <- seat_eligibility %>%
+  group_by(ARRIVAL_REGION) %>%
+  summarise(
+    total_flights = n(),
+    total_seats = sum(TOTAL_SEATS, na.rm = TRUE),
+    total_eligible = sum(TOTAL_ELIGIBLE, na.rm = TRUE),
+    eligibility_rate = total_eligible / total_seats * 100,
+    avg_eligible_per_flight = total_eligible / total_flights,
+    .groups = "drop"
+  ) %>%
+  arrange(desc(total_eligible))
+
+# Menampilkan hasil
+region_analysis
+
+```
+```{r}
+
+ggplot(
+  region_analysis,
+  aes(
+    x = reorder(ARRIVAL_REGION, total_eligible),
+    y = total_eligible,
+    fill = ARRIVAL_REGION
+  )
+) +
+  geom_col(show.legend = FALSE) +
+  coord_flip() +
+  geom_text(
+    aes(label = scales::comma(total_eligible)),
+    hjust = -0.15,
+    size = 3.5
+  ) +
+  labs(
+    title = "Eligible Passengers by Arrival Region",
+    x = "Arrival Region",
+    y = "Total Eligible Passengers"
+  ) +
+  theme_minimal()
+
+```
+1. Europe mendominasi jumlah eligible passengers, yaitu sebanyak 232.242 penumpang. Ini sejalan dengan jumlah penerbangannya yang paling banyak, yaitu 5.975 penerbangan.
+2. Europe memiliki eligibility rate tertinggi, sebesar 21,59%. Artinya, proporsi penumpang yang memenuhi kriteria lounge terhadap total kursi juga paling tinggi.
+3. North America berada di posisi kedua berdasarkan jumlah eligible passengers, yaitu 104.971 penumpang.
+4. Middle East dan Asia memiliki jumlah eligible passengers yang relatif berdekatan.
+
+```{r}
+
+# Analisis lounge tier berdasarkan arrival region
+
+library(tidyr)
+library(ggplot2)
+library(dplyr)
+
+region_tier <- seat_eligibility %>%
+  group_by(ARRIVAL_REGION) %>%
+  summarise(
+    tier1 = sum(TIER1_ELIGIBLE_PAX, na.rm = TRUE),
+    tier2 = sum(TIER2_ELIGIBLE_PAX, na.rm = TRUE),
+    tier3 = sum(TIER3_ELIGIBLE_PAX, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+# Mengubah format menjadi long
+region_tier_long <- region_tier %>%
+  pivot_longer(
+    cols = c(tier1, tier2, tier3),
+    names_to = "Tier",
+    values_to = "Eligible_Passengers"
+  ) %>%
+  mutate(
+    Tier = recode(
+      Tier,
+      tier1 = "Tier 1",
+      tier2 = "Tier 2",
+      tier3 = "Tier 3"
+    )
+  )
+
+# Menampilkan tabel
+region_tier_long
+
+```
+```{r}
+
+ggplot(
+  region_tier_long,
+  aes(
+    x = ARRIVAL_REGION,
+    y = Eligible_Passengers,
+    fill = Tier
+  )
+) +
+  geom_col(position = "dodge") +
+  labs(
+    title = "Eligible Passengers by Lounge Tier and Arrival Region",
+    x = "Arrival Region",
+    y = "Number of Eligible Passengers",
+    fill = "Lounge Tier"
+  ) +
+  theme_minimal()
+
+```
+Temuan utama:
+1. Tier 3 merupakan kelompok eligible passengers terbesar di seluruh region.
+2. Europe mendominasi jumlah eligible passengers pada ketiga tier. Hal ini sejalan dengan tingginya jumlah penerbangan menuju Europe.
+3. Asia dan Middle East memiliki jumlah eligible passengers yang relatif berdekatan.
+4. North America juga menunjukkan jumlah Tier 1 yang cukup besar dibandingkan Asia dan Middle East.
+Kesimpulan sementara: Tier 3 merupakan kelompok dengan jumlah calon pengguna lounge terbesar. Europe menjadi wilayah dengan potensi permintaan lounge tertinggi berdasarkan jumlah eligible passengers.
+
+Perlu diingat, angka tersebut merupakan jumlah penumpang yang memenuhi kriteria, bukan jumlah pengunjung lounge aktual.
+
+
+```{r}
+
+# Menghitung proporsi lounge tier berdasarkan region
+
+region_tier_percentage <- region_tier_long %>%
+  group_by(ARRIVAL_REGION) %>%
+  mutate(
+    Total_Region = sum(Eligible_Passengers),
+    Percentage = Eligible_Passengers / Total_Region * 100
+  ) %>%
+  ungroup()
+
+# Menampilkan tabel
+region_tier_percentage
+
+```
+```{r}
+
+ggplot(
+  region_tier_percentage,
+  aes(
+    x = ARRIVAL_REGION,
+    y = Percentage,
+    fill = Tier
+  )
+) +
+  geom_col(position = "stack") +
+  geom_text(
+    aes(label = paste0(round(Percentage, 1), "%")),
+    position = position_stack(vjust = 0.5),
+    size = 3
+  ) +
+  labs(
+    title = "Lounge Tier Composition by Arrival Region",
+    x = "Arrival Region",
+    y = "Percentage of Eligible Passengers (%)",
+    fill = "Lounge Tier"
+  ) +
+  theme_minimal()
+
+```
+Temuan utama:
+1. Tier 3 mendominasi seluruh wilayah dengan proporsi sekitar 78%.
+2. Tier 2 menempati posisi kedua dengan proporsi sekitar 20%.
+3. Tier 1 memiliki proporsi paling kecil, yaitu sekitar 1,5%.
+4. Komposisi lounge tier relatif seragam di seluruh arrival region.
+Insight bisnis: Perbedaan jumlah eligible passengers antarwilayah lebih terlihat pada skala permintaan total daripada komposisi tier. Oleh karena itu, strategi pengelolaan lounge dapat mempertimbangkan pola permintaan Tier 3 sebagai kelompok terbesar.
+
+Catatan: persentase ini dihitung dari total eligible passengers ketiga tier pada masing-masing region, bukan dari total kapasitas kursi pesawat.
+
+```{r}
+
+# Analisis berdasarkan tipe pesawat
+
+aircraft_analysis <- seat_eligibility %>%
+  group_by(AIRCRAFT_TYPE) %>%
+  summarise(
+    total_flights = n(),
+    total_seats = sum(TOTAL_SEATS, na.rm = TRUE),
+    total_eligible = sum(TOTAL_ELIGIBLE, na.rm = TRUE),
+    tier1 = sum(TIER1_ELIGIBLE_PAX, na.rm = TRUE),
+    tier2 = sum(TIER2_ELIGIBLE_PAX, na.rm = TRUE),
+    tier3 = sum(TIER3_ELIGIBLE_PAX, na.rm = TRUE),
+    eligibility_rate = total_eligible / total_seats * 100,
+    avg_eligible_per_flight = total_eligible / total_flights,
+    .groups = "drop"
+  ) %>%
+  arrange(desc(total_eligible))
+
+# Menampilkan hasil
+aircraft_analysis
+
+```
+```{r}
+
+ggplot(
+  aircraft_analysis,
+  aes(
+    x = reorder(AIRCRAFT_TYPE, total_eligible),
+    y = total_eligible,
+    fill = AIRCRAFT_TYPE
+  )
+) +
+  geom_col(show.legend = FALSE) +
+  coord_flip() +
+  geom_text(
+    aes(label = scales::comma(total_eligible)),
+    hjust = -0.15,
+    size = 3.5
+  ) +
+  labs(
+    title = "Eligible Passengers by Aircraft Type",
+    x = "Aircraft Type",
+    y = "Total Eligible Passengers"
+  ) +
+  theme_minimal()
+
+```
+```{r}
+
+ggplot(
+  aircraft_analysis,
+  aes(
+    x = reorder(AIRCRAFT_TYPE, eligibility_rate),
+    y = eligibility_rate,
+    fill = AIRCRAFT_TYPE
+  )
+) +
+  geom_col(show.legend = FALSE) +
+  coord_flip() +
+  geom_text(
+    aes(label = paste0(round(eligibility_rate, 2), "%")),
+    hjust = -0.15,
+    size = 3.5
+  ) +
+  labs(
+    title = "Lounge Eligibility Rate by Aircraft Type",
+    x = "Aircraft Type",
+    y = "Eligibility Rate (%)"
+  ) +
+  theme_minimal()
+
+```
+Temuan:
+- A320 memiliki eligibility rate tertinggi.
+- B787 menempati posisi kedua.
+- A380 memiliki eligibility rate terendah.
+Artinya, berdasarkan perbandingan jumlah eligible passengers terhadap total kursi, A320 memiliki proporsi penumpang yang memenuhi kriteria lounge paling besar.
+
+
+```{r}
+
+# Mengurutkan rata-rata eligible passengers per penerbangan
+
+aircraft_analysis %>%
+  arrange(desc(avg_eligible_per_flight)) %>%
+  select(
+    AIRCRAFT_TYPE,
+    total_flights,
+    total_eligible,
+    avg_eligible_per_flight,
+    eligibility_rate
+  )
+
+```
+```{r}
+
+ggplot(
+  aircraft_analysis,
+  aes(
+    x = reorder(AIRCRAFT_TYPE, avg_eligible_per_flight),
+    y = avg_eligible_per_flight,
+    fill = AIRCRAFT_TYPE
+  )
+) +
+  geom_col(show.legend = FALSE) +
+  coord_flip() +
+  geom_text(
+    aes(label = round(avg_eligible_per_flight, 2)),
+    hjust = -0.15,
+    size = 3.5
+  ) +
+  labs(
+    title = "Average Eligible Passengers per Flight by Aircraft Type",
+    x = "Aircraft Type",
+    y = "Average Eligible Passengers per Flight"
+  ) +
+  theme_minimal()
+
+```
+- B787 memiliki rata-rata eligible passengers tertinggi, yaitu sekitar 39,62 orang per penerbangan.
+- A380 memiliki rata-rata terendah, yaitu 38,57 orang.
+- Perbedaan rata-rata antartipe pesawat relatif kecil, hanya sekitar 1,05 orang.
+- Meskipun A320 menghasilkan total eligible passengers paling besar, rata-rata per penerbangannya bukan yang tertinggi.
+Artinya, dominasi A320 dalam jumlah eligible passengers lebih berkaitan dengan tingginya frekuensi penerbangan dibandingkan keunggulan rata-rata eligible passengers per penerbangan.
+
+```{r}
+
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+
+aircraft_tier <- seat_eligibility %>%
+  group_by(AIRCRAFT_TYPE) %>%
+  summarise(
+    tier1 = sum(TIER1_ELIGIBLE_PAX, na.rm = TRUE),
+    tier2 = sum(TIER2_ELIGIBLE_PAX, na.rm = TRUE),
+    tier3 = sum(TIER3_ELIGIBLE_PAX, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  pivot_longer(
+    cols = c(tier1, tier2, tier3),
+    names_to = "Tier",
+    values_to = "Eligible_Passengers"
+  ) %>%
+  mutate(
+    Tier = recode(
+      Tier,
+      tier1 = "Tier 1",
+      tier2 = "Tier 2",
+      tier3 = "Tier 3"
+    )
+  )
+
+aircraft_tier
+
+```
+```{r}
+
+aircraft_tier_percentage <- aircraft_tier %>%
+  group_by(AIRCRAFT_TYPE) %>%
+  mutate(
+    Total_Aircraft = sum(Eligible_Passengers),
+    Percentage = Eligible_Passengers / Total_Aircraft * 100
+  ) %>%
+  ungroup()
+
+aircraft_tier_percentage
+
+```
+
+```{r}
+
+ggplot(
+  aircraft_tier_percentage,
+  aes(
+    x = AIRCRAFT_TYPE,
+    y = Percentage,
+    fill = Tier
+  )
+) +
+  geom_col(position = "stack") +
+  geom_text(
+    aes(label = paste0(round(Percentage, 1), "%")),
+    position = position_stack(vjust = 0.5),
+    size = 3
+  ) +
+  labs(
+    title = "Lounge Tier Composition by Aircraft Type",
+    x = "Aircraft Type",
+    y = "Percentage of Eligible Passengers (%)",
+    fill = "Lounge Tier"
+  ) +
+  theme_minimal()
+
+```
+
+Temuan utama
+1. Tier 3 mendominasi seluruh tipe pesawat. Proporsinya berada di sekitar 78%.
+2. Tier 2 relatif konsisten, yaitu sekitar 20,3–20,5%.
+3. Tier 1 memiliki proporsi paling kecil, hanya sekitar 1,4–1,6%.
+4. Perbedaan komposisi antartipe pesawat sangat kecil.
+
+Berdasarkan analisis komposisi eligible passengers menurut tipe pesawat, diketahui bahwa Tier 3 mendominasi seluruh tipe pesawat dengan proporsi sekitar 78%. Sementara itu, Tier 2 memiliki proporsi sekitar 20,3–20,5%, dan Tier 1 hanya sekitar 1,4–1,6%. Hasil tersebut menunjukkan bahwa distribusi penumpang yang memenuhi kriteria lounge relatif konsisten pada seluruh tipe pesawat. Dengan demikian, tipe pesawat tidak menunjukkan perbedaan komposisi lounge tier yang berarti secara deskriptif.
+```{r}
+
+ggplot(
+  seat_eligibility,
+  aes(
+    x = TOTAL_SEATS,
+    y = TOTAL_ELIGIBLE
+  )
+) +
+  geom_point(
+    color = "#2196A6",
+    alpha = 0.5,
+    size = 2
+  ) +
+  geom_smooth(
+    method = "lm",
+    se = TRUE,
+    color = "#E76F51"
+  ) +
+  labs(
+    title = "Relationship Between Aircraft Capacity and Eligible Passengers",
+    x = "Total Aircraft Seats",
+    y = "Total Eligible Passengers"
+  ) +
+  theme_minimal()
+
+```
+- Titik-titik data tersebar cukup luas pada setiap kapasitas kursi.
+- Pesawat dengan kapasitas kursi berbeda memiliki jumlah eligible passengers yang bervariasi.
+- Garis regresi berwarna oranye hampir horizontal.
+- Tidak terlihat pola hubungan linear yang jelas antara kedua variabel.
+```{r}
+
+cor.test(
+  seat_eligibility$TOTAL_SEATS,
+  seat_eligibility$TOTAL_ELIGIBLE,
+  method = "pearson"
+)
+
+```
+1. Nilai korelasi -0,003 menunjukkan hubungan negatif yang sangat mendekati nol.
+2. Nilai p-value 0,7642 lebih besar dari 0,05.
+3. Dengan demikian, tidak terdapat bukti statistik yang cukup untuk menyatakan adanya hubungan linear antara kapasitas kursi pesawat dan jumlah eligible passengers.
+
+```{r}
+
+model_capacity <- lm(
+  TOTAL_ELIGIBLE ~ TOTAL_SEATS,
+  data = seat_eligibility
+)
+
+summary(model_capacity)
+
+```
+Hasil regresi linear sederhana juga menunjukkan bahwa kapasitas kursi pesawat bukan merupakan prediktor yang signifikan terhadap jumlah eligible passengers. Hal ini ditunjukkan oleh koefisien regresi sebesar -0,0008429 dengan p-value 0,764. Nilai R-squared sebesar 0,000009002 menunjukkan bahwa kemampuan kapasitas kursi dalam menjelaskan variasi jumlah eligible passengers sangat rendah. Dengan demikian, dapat disimpulkan bahwa besarnya kapasitas kursi pesawat tidak cukup untuk menjelaskan jumlah penumpang yang memenuhi kriteria lounge.
+
+```{r}
+
+# Analisis eligibility berdasarkan Flight Haul
+
+haul_analysis <- seat_eligibility %>%
+  group_by(HAUL) %>%
+  summarise(
+    total_flights = n(),
+    total_seats = sum(TOTAL_SEATS, na.rm = TRUE),
+    total_eligible = sum(TOTAL_ELIGIBLE, na.rm = TRUE),
+    eligibility_rate = total_eligible / total_seats * 100,
+    avg_eligible_per_flight = total_eligible / total_flights,
+    .groups = "drop"
+  ) %>%
+  arrange(desc(eligibility_rate))
+
+# Menampilkan hasil
+haul_analysis
+
+```
+```{r}
+
+ggplot(
+  haul_analysis,
+  aes(
+    x = reorder(HAUL, eligibility_rate),
+    y = eligibility_rate,
+    fill = HAUL
+  )
+) +
+  geom_col(width = 0.6) +
+  geom_text(
+    aes(label = paste0(round(eligibility_rate, 2), "%")),
+    vjust = -0.5,
+    size = 4
+  ) +
+  labs(
+    title = "Lounge Eligibility Rate by Flight Haul",
+    x = "Flight Haul",
+    y = "Eligibility Rate (%)"
+  ) +
+  theme_minimal() +
+  theme(legend.position = "none")
+
+```
+```{r}
+
+ggplot(
+  haul_analysis,
+  aes(
+    x = HAUL,
+    y = total_eligible,
+    fill = HAUL
+  )
+) +
+  geom_col(width = 0.6) +
+  geom_text(
+    aes(label = scales::comma(total_eligible)),
+    vjust = -0.5,
+    size = 4
+  ) +
+  labs(
+    title = "Total Eligible Passengers by Flight Haul",
+    x = "Flight Haul",
+    y = "Total Eligible Passengers"
+  ) +
+  theme_minimal() +
+  theme(legend.position = "none")
+
+```
+Ada dua temuan:
+1. SHORT memiliki jumlah eligible passengers lebih banyak daripada LONG.
+2. SHORT juga memiliki eligibility rate lebih tinggi, yaitu 21,59% dibandingkan LONG sebesar 13,41%.
+Jadi, bukan hanya jumlah absolutnya yang lebih tinggi. Proporsi penumpang yang memenuhi kriteria lounge terhadap kapasitas kursi juga lebih tinggi pada penerbangan SHORT.
+
+Namun, kita belum bisa menyimpulkan bahwa perbedaan tersebut signifikan secara statistik. Kita perlu melakukan pengujian lanjutan.
+
+```{r}
+
+# Menghitung eligibility rate setiap penerbangan
+
+haul_test_data <- seat_eligibility %>%
+  mutate(
+    flight_eligibility_rate =
+      TOTAL_ELIGIBLE / TOTAL_SEATS * 100
+  ) %>%
+  filter(
+    !is.na(HAUL),
+    !is.na(flight_eligibility_rate),
+    is.finite(flight_eligibility_rate)
+  )
+
+# Statistik deskriptif
+haul_test_data %>%
+  group_by(HAUL) %>%
+  summarise(
+    n = n(),
+    mean_rate = mean(flight_eligibility_rate),
+    median_rate = median(flight_eligibility_rate),
+    sd_rate = sd(flight_eligibility_rate),
+    .groups = "drop"
+  )
+
+```
+
+```{r}
+
+# Uji perbedaan eligibility rate SHORT dan LONG
+
+welch_haul <- t.test(
+  flight_eligibility_rate ~ HAUL,
+  data = haul_test_data,
+  var.equal = FALSE
+)
+
+welch_haul
+
+```
+Karena p-value jauh lebih kecil dari 0,05, terdapat bukti statistik yang kuat bahwa rata-rata eligibility rate kedua kelompok berbeda.
+```{r}
+
+wilcox_haul <- wilcox.test(
+  flight_eligibility_rate ~ HAUL,
+  data = haul_test_data,
+  exact = FALSE
+)
+
+wilcox_haul
+
+```
+```{r}
+
+# Effect Size Kruskal-Wallis Flight Haul
+effect_haul <- haul_test_data %>%
+  kruskal_effsize(
+    flight_eligibility_rate ~ HAUL
+  )
+
+# Menampilkan hasil
+effect_haul
+
+```
+### Effect Size Berdasarkan Flight Haul
+
+Berdasarkan hasil perhitungan effect size menggunakan metode eta squared, diperoleh nilai sebesar 0,1122 dengan kategori moderate. Hasil ini menunjukkan bahwa kategori penerbangan, yaitu LONG dan SHORT, memiliki ukuran efek yang cukup berarti terhadap perbedaan lounge eligibility rate.
+
+Hasil tersebut sejalan dengan pengujian Welch Two Sample t-test dan Wilcoxon Rank Sum Test yang menunjukkan nilai p-value kurang dari 0,05. Dengan demikian, perbedaan lounge eligibility rate antara penerbangan LONG dan SHORT tidak hanya signifikan secara statistik, tetapi juga memiliki ukuran efek yang cukup berarti.
+```{r}
+
+ggplot(
+  haul_test_data,
+  aes(
+    x = HAUL,
+    y = flight_eligibility_rate,
+    fill = HAUL
+  )
+) +
+  geom_boxplot(
+    width = 0.55,
+    alpha = 0.85,
+    outlier.alpha = 0.2
+  ) +
+  labs(
+    title = "Distribution of Lounge Eligibility Rate by Flight Haul",
+    x = "Flight Haul",
+    y = "Eligibility Rate (%)"
+  ) +
+  theme_minimal() +
+  theme(legend.position = "none")
+
+```
+### Analisis Perbedaan Lounge Eligibility Rate Berdasarkan Flight Haul
+
+Berdasarkan hasil analisis statistik deskriptif, penerbangan dengan kategori SHORT memiliki rata-rata lounge eligibility rate sebesar 21,59%, sedangkan penerbangan LONG memiliki rata-rata sebesar 14,26%. Hal ini menunjukkan adanya selisih sebesar 7,33 poin persentase, yang mengindikasikan bahwa proporsi penumpang yang memenuhi kriteria lounge cenderung lebih tinggi pada penerbangan SHORT.
+
+Untuk menguji apakah perbedaan tersebut signifikan secara statistik, dilakukan Welch Two Sample t-Test. Hasil pengujian menghasilkan nilai t-statistic sebesar -37,225 dengan p-value kurang dari 2,2 × 10⁻¹⁶. Karena p-value lebih kecil dari taraf signifikansi 0,05, maka H0 ditolak. Dengan demikian, terdapat perbedaan rata-rata lounge eligibility rate yang signifikan antara penerbangan LONG dan SHORT.
+
+Pengujian tambahan menggunakan Wilcoxon Rank Sum Test juga menghasilkan p-value kurang dari 2,2 × 10⁻¹⁶. Hasil ini memperkuat temuan bahwa terdapat perbedaan distribusi eligibility rate antara kedua kategori penerbangan.
+
+Secara keseluruhan, hasil analisis menunjukkan bahwa penerbangan SHORT memiliki lounge eligibility rate yang lebih tinggi dibandingkan penerbangan LONG. Temuan ini memberikan gambaran bahwa karakteristik penerbangan berdasarkan durasi atau jarak perjalanan berkaitan dengan proporsi penumpang yang memenuhi kriteria lounge.
+
+```{r}
+
+
+# Membuat variabel hari penerbangan
+seat_eligibility <- seat_eligibility %>%
+  mutate(
+    DAY_OF_WEEK = weekdays(as.Date(FLIGHT_DATE))
+  )
+
+# Memeriksa hasil
+table(seat_eligibility$DAY_OF_WEEK)
+
+```
+
+```{r}
+
+day_analysis <- seat_eligibility %>%
+  mutate(
+    flight_eligibility_rate =
+      TOTAL_ELIGIBLE / TOTAL_SEATS * 100
+  ) %>%
+  group_by(DAY_OF_WEEK) %>%
+  summarise(
+    total_flights = n(),
+    total_eligible = sum(TOTAL_ELIGIBLE, na.rm = TRUE),
+    mean_rate = mean(flight_eligibility_rate, na.rm = TRUE),
+    median_rate = median(flight_eligibility_rate, na.rm = TRUE),
+    sd_rate = sd(flight_eligibility_rate, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+day_analysis
+
+```
+
+```{r}
+
+ggplot(
+  day_analysis,
+  aes(
+    x = factor(
+      DAY_OF_WEEK,
+      levels = c(
+        "Monday", "Tuesday", "Wednesday",
+        "Thursday", "Friday", "Saturday", "Sunday"
+      )
+    ),
+    y = mean_rate,
+    fill = DAY_OF_WEEK
+  )
+) +
+  geom_col(width = 0.65) +
+  geom_text(
+    aes(label = paste0(round(mean_rate, 2), "%")),
+    vjust = -0.5,
+    size = 3.5
+  ) +
+  labs(
+    title = "Average Lounge Eligibility Rate by Day of Week",
+    x = "Day of Week",
+    y = "Average Eligibility Rate (%)"
+  ) +
+  theme_minimal() +
+  theme(legend.position = "none")
+
+
+```
+Temuan utama:
+- Wednesday memiliki rata-rata eligibility rate tertinggi, yaitu 18,83%.
+- Monday memiliki rata-rata terendah, yaitu 18,39%.
+- Selisih tertinggi dan terendah hanya sekitar 0,44 poin persentase.
+- Jumlah penerbangan relatif merata, berkisar antara 1.351–1.497 penerbangan.
+Artinya, secara deskriptif, eligibility rate relatif stabil sepanjang hari dalam seminggu.
+
+```{r}
+
+day_test_data <- seat_eligibility %>%
+  mutate(
+    flight_eligibility_rate =
+      TOTAL_ELIGIBLE / TOTAL_SEATS * 100
+  )
+
+# Uji Kruskal-Wallis berdasarkan hari penerbangan
+
+kruskal_day <- kruskal.test(
+  flight_eligibility_rate ~ DAY_OF_WEEK,
+  data = day_test_data
+)
+
+kruskal_day
+
+```
+Berdasarkan hasil uji Kruskal-Wallis, diperoleh nilai statistik sebesar 2,45 dengan p-value 0,874. Karena nilai p-value lebih besar dari taraf signifikansi 0,05, maka H0 gagal ditolak.
+
+Artinya, tidak terdapat bukti statistik yang cukup untuk menunjukkan adanya perbedaan distribusi lounge eligibility rate yang signifikan berdasarkan hari penerbangan.
+
+Dengan demikian, meskipun Wednesday memiliki rata-rata eligibility rate tertinggi (18,83%) dan Monday terendah (18,39%), perbedaan tersebut tidak signifikan secara statistik.
+
+```{r}
+
+# Effect Size Kruskal-Wallis DAY OF WEEK
+effect_day <- day_test_data %>%
+  kruskal_effsize(
+    flight_eligibility_rate ~ DAY_OF_WEEK
+  )
+
+# Menampilkan hasil
+effect_day
+
+```
+### Analisis Lounge Eligibility Berdasarkan Hari Penerbangan
+
+Berdasarkan hasil pengujian Kruskal-Wallis, diperoleh nilai chi-squared sebesar 2,45 dengan derajat kebebasan (df) sebesar 6 dan p-value sebesar 0,874. Karena p-value lebih besar dari 0,05, tidak terdapat bukti statistik yang cukup untuk menunjukkan adanya perbedaan distribusi lounge eligibility rate yang signifikan berdasarkan hari penerbangan.
+
+Hasil pengukuran effect size menggunakan eta squared menghasilkan nilai yang mendekati nol dengan kategori small. Hal ini menunjukkan bahwa hari penerbangan memiliki ukuran efek yang sangat kecil terhadap perbedaan lounge eligibility rate. Meskipun terdapat variasi rata-rata eligibility rate antarhari, variasi tersebut tidak menunjukkan perbedaan yang signifikan secara statistik.
+```{r}
+
+# Melihat kategori waktu penerbangan
+table(seat_eligibility$TIME_OF_DAY)
+
+# Statistik deskriptif berdasarkan waktu
+time_analysis <- seat_eligibility %>%
+  mutate(
+    flight_eligibility_rate =
+      TOTAL_ELIGIBLE / TOTAL_SEATS * 100
+  ) %>%
+  group_by(TIME_OF_DAY) %>%
+  summarise(
+    total_flights = n(),
+    mean_rate = mean(flight_eligibility_rate, na.rm = TRUE),
+    median_rate = median(flight_eligibility_rate, na.rm = TRUE),
+    sd_rate = sd(flight_eligibility_rate, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+time_analysis
+
+```
+- Lunchtime memiliki rata-rata lounge eligibility rate tertinggi, yaitu 19,27%.
+- Afternoon memiliki rata-rata terendah, yaitu 18,42%.
+- Evening dan Morning memiliki rata-rata yang relatif berdekatan.
+- Perbedaan rata-rata antarkategori masih relatif kecil.
+Artinya, secara deskriptif waktu penerbangan Lunchtime memiliki proporsi penumpang eligible yang lebih tinggi dibandingkan waktu lainnya.
+
+Namun, kita belum bisa menyimpulkan bahwa perbedaan tersebut signifikan secara statistik.
+
+```{r}
+
+ggplot(
+  time_analysis,
+  aes(
+    x = reorder(TIME_OF_DAY, mean_rate),
+    y = mean_rate,
+    fill = TIME_OF_DAY
+  )
+) +
+  geom_col(width = 0.65) +
+  geom_text(
+    aes(label = paste0(round(mean_rate, 2), "%")),
+    vjust = -0.5,
+    size = 4
+  ) +
+  labs(
+    title = "Average Lounge Eligibility Rate by Time of Day",
+    x = "Time of Day",
+    y = "Average Eligibility Rate (%)"
+  ) +
+  theme_minimal() +
+  theme(legend.position = "none")
+
+```
+```{r}
+
+# Menyiapkan data pengujian
+time_test_data <- seat_eligibility %>%
+  mutate(
+    flight_eligibility_rate =
+      TOTAL_ELIGIBLE / TOTAL_SEATS * 100
+  ) %>%
+  filter(!is.na(TIME_OF_DAY),
+         !is.na(flight_eligibility_rate))
+
+# Uji Kruskal-Wallis
+kruskal_time <- kruskal.test(
+  flight_eligibility_rate ~ TIME_OF_DAY,
+  data = time_test_data
+)
+
+kruskal_time
+
+```
+Berdasarkan hasil uji Kruskal-Wallis, diperoleh nilai Chi-squared sebesar 4,0445 dengan derajat kebebasan 3 dan p-value sebesar 0,2567.
+
+Karena p-value lebih besar dari 0,05, maka H0 gagal ditolak. Artinya, tidak terdapat bukti statistik yang cukup untuk menunjukkan adanya perbedaan distribusi lounge eligibility rate yang signifikan berdasarkan waktu penerbangan.
+
+Meskipun secara deskriptif kategori Lunchtime memiliki rata-rata tertinggi (19,27%) dan Afternoon terendah (18,42%), perbedaan tersebut tidak signifikan secara statistik.
+
+```{r}
+
+# Effect Size Kruskal-Wallis TIME OF DAY
+effect_time <- time_test_data %>%
+  kruskal_effsize(
+    flight_eligibility_rate ~ TIME_OF_DAY
+  )
+
+effect_time
+
+```
+Artinya, waktu penerbangan (Morning, Afternoon, Lunchtime, dan Evening) memiliki ukuran efek yang sangat kecil terhadap perbedaan lounge eligibility rate.
+
+Jika dikombinasikan dengan hasil Kruskal-Wallis sebelumnya (p-value = 0,2567), tidak terdapat bukti yang cukup bahwa distribusi lounge eligibility rate berbeda berdasarkan waktu penerbangan.
+
+### Analisis Lounge Eligibility Berdasarkan Waktu Penerbangan
+
+Berdasarkan hasil pengujian Kruskal-Wallis, diperoleh nilai chi-squared sebesar 4,0445 dengan derajat kebebasan (df) sebesar 3 dan p-value sebesar 0,2567. Karena p-value lebih besar dari 0,05, tidak terdapat perbedaan distribusi lounge eligibility rate yang signifikan berdasarkan waktu penerbangan.
+
+Hasil pengukuran effect size menggunakan eta squared menghasilkan nilai sebesar 0,0001045 dengan kategori small. Hal ini menunjukkan bahwa waktu penerbangan memiliki ukuran efek yang sangat kecil terhadap perbedaan lounge eligibility rate. Dengan demikian, meskipun terdapat sedikit variasi rata-rata eligibility rate antarwaktu penerbangan, variasi tersebut tidak menunjukkan perbedaan yang signifikan secara statistik.
+```{r}
+
+# Statistik lounge eligibility berdasarkan wilayah kedatangan
+
+region_analysis <- seat_eligibility %>%
+  group_by(ARRIVAL_REGION) %>%
+  summarise(
+    total_flights = n(),
+    total_seats = sum(TOTAL_SEATS, na.rm = TRUE),
+    total_eligible = sum(TOTAL_ELIGIBLE, na.rm = TRUE),
+    eligibility_rate =
+      total_eligible / total_seats * 100,
+    .groups = "drop"
+  ) %>%
+  arrange(desc(eligibility_rate))
+
+region_analysis
+
+```
+Berdasarkan perhitungan secara agregat, wilayah Europe memiliki lounge eligibility rate tertinggi sebesar 21,59%. Sementara itu, Middle East memiliki tingkat terendah sebesar 13,19%.
+
+Hal ini menunjukkan bahwa proporsi penumpang yang memenuhi kriteria lounge berbeda secara deskriptif antarwilayah kedatangan.
+
+Namun, kita belum dapat menyatakan bahwa perbedaan tersebut signifikan secara statistik.
+
+```{r}
+
+ggplot(
+  region_analysis,
+  aes(
+    x = reorder(ARRIVAL_REGION, eligibility_rate),
+    y = eligibility_rate,
+    fill = ARRIVAL_REGION
+  )
+) +
+  geom_col(width = 0.65) +
+  geom_text(
+    aes(label = paste0(round(eligibility_rate, 2), "%")),
+    vjust = -0.5,
+    size = 4
+  ) +
+  labs(
+    title = "Lounge Eligibility Rate by Arrival Region",
+    x = "Arrival Region",
+    y = "Eligibility Rate (%)"
+  ) +
+  theme_minimal() +
+  theme(legend.position = "none")
+
+```
+```{r}
+
+# Menyiapkan data pengujian
+region_test_data <- seat_eligibility %>%
+  mutate(
+    flight_eligibility_rate =
+      TOTAL_ELIGIBLE / TOTAL_SEATS * 100
+  ) %>%
+  filter(
+    !is.na(ARRIVAL_REGION),
+    !is.na(flight_eligibility_rate)
+  )
+
+# Statistik deskriptif tingkat penerbangan
+region_test_data %>%
+  group_by(ARRIVAL_REGION) %>%
+  summarise(
+    n = n(),
+    mean_rate = mean(flight_eligibility_rate),
+    median_rate = median(flight_eligibility_rate),
+    sd_rate = sd(flight_eligibility_rate),
+    .groups = "drop"
+  )
+
+# Uji Kruskal-Wallis
+kruskal_region <- kruskal.test(
+  flight_eligibility_rate ~ ARRIVAL_REGION,
+  data = region_test_data
+)
+
+kruskal_region
+
+```
+Hasil pengujian menunjukkan nilai Chi-squared sebesar 1123,7 dengan derajat kebebasan 3 dan p-value kurang dari 2,2 × 10⁻¹⁶.
+
+Karena p-value lebih kecil daripada 0,05, maka H0 ditolak.
+
+Artinya, terdapat perbedaan distribusi lounge eligibility rate yang signifikan secara statistik berdasarkan wilayah kedatangan.
+
+Dengan demikian, Arrival Region merupakan salah satu faktor yang menunjukkan perbedaan distribusi eligibility rate antarkelompok wilayah dalam dataset.
+
+```{r}
+
+# Uji Post-hoc Dunn
+library(rstatix)
+
+dunn_region <- region_test_data %>%
+  dunn_test(
+    flight_eligibility_rate ~ ARRIVAL_REGION,
+    p.adjust.method = "BH"
+  )
+
+# Menampilkan hasil
+dunn_region
+
+```
+- Europe memiliki perbedaan signifikan dengan Asia.
+- Europe memiliki perbedaan signifikan dengan Middle East.
+- Europe memiliki perbedaan signifikan dengan North America.
+- Asia, Middle East, dan North America tidak menunjukkan perbedaan signifikan satu sama lain.
+
+Berdasarkan hasil uji lanjut Post-hoc Dunn dengan koreksi Benjamini-Hochberg (BH), ditemukan bahwa wilayah Europe memiliki perbedaan lounge eligibility rate yang signifikan dibandingkan Asia, Middle East, dan North America (adjusted p-value kurang dari 0,05). Sementara itu, tidak ditemukan perbedaan yang signifikan antara Asia dengan Middle East, Asia dengan North America, maupun Middle East dengan North America (adjusted p-value lebih besar dari 0,05). Hasil ini menunjukkan bahwa perbedaan distribusi lounge eligibility rate berdasarkan wilayah kedatangan terutama terlihat pada wilayah Europe, yang juga memiliki rata-rata eligibility rate tertinggi sebesar 21,59%.
+```{r}
+
+# Effect size Kruskal-Wallis
+library(rstatix)
+
+effect_region <- region_test_data %>%
+  kruskal_effsize(
+    flight_eligibility_rate ~ ARRIVAL_REGION
+  )
+
+effect_region
+
+```
+Nilai effect size sebesar 0,1121 atau 11,21% menunjukkan bahwa wilayah kedatangan memiliki kontribusi terhadap variasi peringkat lounge eligibility rate dengan ukuran efek kategori sedang (moderate).
+Dengan kata lain, perbedaan wilayah kedatangan tidak hanya signifikan secara statistik, tetapi juga memiliki ukuran efek yang cukup berarti.
+Catatan: nilai ini bukan berarti wilayah menjelaskan tepat 11,21% variasi eligibility rate secara kausal. Ini merupakan ukuran efek berdasarkan pendekatan Kruskal-Wallis.
+
+### Analisis Lounge Eligibility Berdasarkan Wilayah Kedatangan
+
+Berdasarkan hasil analisis statistik deskriptif, wilayah Europe memiliki rata-rata lounge eligibility rate tertinggi sebesar 21,59%, sedangkan North America sebesar 13,52%, Asia sebesar 13,24%, dan Middle East sebesar 13,19%.
+
+Hasil pengujian menggunakan Kruskal-Wallis menunjukkan adanya perbedaan distribusi lounge eligibility rate yang signifikan berdasarkan wilayah kedatangan (χ² = 1123,7; df = 3; p-value < 0,001). Selanjutnya, hasil uji lanjut Post-hoc Dunn dengan koreksi Benjamini-Hochberg menunjukkan bahwa Europe memiliki perbedaan signifikan dengan Asia, Middle East, dan North America. Sementara itu, ketiga wilayah tersebut tidak menunjukkan perbedaan yang signifikan satu sama lain.
+
+Pengukuran effect size menghasilkan nilai eta squared sebesar 0,1121 dengan kategori moderate. Hal ini menunjukkan bahwa wilayah kedatangan memiliki ukuran efek sedang terhadap perbedaan lounge eligibility rate. Dengan demikian, wilayah Europe menunjukkan karakteristik lounge eligibility rate yang lebih tinggi dibandingkan wilayah lainnya dalam dataset yang dianalisis.
+
+```{r}
+
+# Menggabungkan seluruh hasil effect size
+effect_summary <- bind_rows(
+  effect_haul %>% mutate(factor = "Flight Haul"),
+  effect_day %>% mutate(factor = "Day of Week"),
+  effect_time %>% mutate(factor = "Time of Day"),
+  effect_region %>% mutate(factor = "Arrival Region")
+) %>%
+  select(factor, effsize, magnitude)
+
+effect_summary
+
+```
+Temuan penting:
+1. Flight Haul memiliki effect size terbesar, yaitu 0,11218.
+2. Arrival Region memiliki effect size hampir sama, yaitu 0,11212.
+3. Time of Day memiliki efek sangat kecil.
+4. Day of Week memiliki efek yang mendekati nol.
+Artinya, kategori penerbangan dan wilayah kedatangan menunjukkan efek yang lebih besar terhadap perbedaan lounge eligibility rate dibandingkan waktu dan hari penerbangan.
+
+
+```{r}
+
+# Rekapitulasi hasil uji hipotesis
+
+test_summary <- tibble(
+  factor = c(
+    "Flight Haul",
+    "Day of Week",
+    "Time of Day",
+    "Arrival Region"
+  ),
+  test = c(
+    "Welch t-test",
+    "Kruskal-Wallis",
+    "Kruskal-Wallis",
+    "Kruskal-Wallis"
+  ),
+  p_value = c(
+    welch_haul$p.value,
+    kruskal_day$p.value,
+    kruskal_time$p.value,
+    kruskal_region$p.value
+  )
+) %>%
+  mutate(
+    decision = ifelse(
+      p_value < 0.05,
+      "Significant",
+      "Not Significant"
+    )
+  )
+
+test_summary
+
+```
+- Flight Haul: terdapat perbedaan eligibility rate antara penerbangan LONG dan SHORT.
+- Day of Week: tidak terdapat bukti perbedaan eligibility rate berdasarkan hari penerbangan.
+- Time of Day: tidak terdapat bukti perbedaan eligibility rate berdasarkan waktu penerbangan.
+- Arrival Region: terdapat perbedaan eligibility rate berdasarkan wilayah kedatangan.
+
+```{r}
+
+# Tabel Final Hasil Pengujian Statistik
+
+final_summary <- test_summary %>%
+  left_join(effect_summary, by = "factor") %>%
+  mutate(
+    p_value = format.pval(
+      p_value,
+      digits = 4,
+      eps = 0.0001
+    ),
+    effsize = round(effsize, 5)
+  ) %>%
+  select(
+    factor,
+    test,
+    p_value,
+    decision,
+    effsize,
+    magnitude
+  )
+
+final_summary
+
+```
+Berdasarkan hasil pengujian statistik terhadap empat faktor yang dianalisis, ditemukan bahwa Flight Haul dan Arrival Region memiliki perbedaan lounge eligibility rate yang signifikan secara statistik, dengan nilai p-value kurang dari 0,05. Sebaliknya, faktor Day of Week dan Time of Day tidak menunjukkan perbedaan yang signifikan karena memiliki nilai p-value lebih besar dari 0,05.
+
+Berdasarkan hasil perhitungan effect size, Flight Haul memperoleh nilai sebesar 0,11218 dan Arrival Region sebesar 0,11212, yang keduanya termasuk kategori moderate. Sementara itu, Day of Week dan Time of Day memiliki effect size yang sangat kecil.
+
+Dengan demikian, kategori penerbangan dan wilayah kedatangan merupakan dua faktor yang menunjukkan perbedaan eligibility rate paling berarti dalam analisis ini. Namun, hasil tersebut menunjukkan hubungan perbedaan antarkelompok dan tidak secara langsung membuktikan hubungan sebab-akibat.
+
+```{r}
+
+# Boxplot Eligibility Rate berdasarkan Arrival Region
+
+ggplot(
+  region_test_data,
+  aes(
+    x = ARRIVAL_REGION,
+    y = flight_eligibility_rate,
+    fill = ARRIVAL_REGION
+  )
+) +
+  geom_boxplot(
+    alpha = 0.8,
+    outlier.alpha = 0.2
+  ) +
+  labs(
+    title = "Distribution of Lounge Eligibility Rate by Arrival Region",
+    x = "Arrival Region",
+    y = "Eligibility Rate (%)"
+  ) +
+  theme_minimal() +
+  theme(
+    legend.position = "none",
+    axis.text.x = element_text(
+      angle = 15,
+      hjust = 1
+    )
+  )
+
+```
+### Distribusi Lounge Eligibility Rate Berdasarkan Arrival Region
+
+Berdasarkan boxplot, wilayah Europe memiliki median lounge eligibility rate paling tinggi dibandingkan wilayah lainnya, yaitu sekitar 22%. Sementara itu, wilayah Asia, Middle East, dan North America memiliki median yang relatif berdekatan, yaitu sekitar 13–14%.
+
+Distribusi eligibility rate pada wilayah Europe juga menunjukkan rentang interkuartil yang lebih tinggi dibandingkan wilayah lainnya. Selain itu, terdapat sejumlah pencilan (outlier) pada seluruh wilayah pengamatan.
+
+Temuan visual ini mendukung hasil pengujian Kruskal–Wallis dan uji lanjut Dunn, yang menunjukkan adanya perbedaan distribusi eligibility rate antarwilayah, terutama antara Europe dengan wilayah lainnya.
+```{r}
+
+# Visualisasi hasil Post-hoc Dunn
+
+dunn_plot_data <- dunn_region %>%
+  mutate(
+    comparison = paste(group1, "vs", group2),
+    significance = ifelse(
+      p.adj < 0.05,
+      "Significant",
+      "Not Significant"
+    )
+  )
+
+ggplot(
+  dunn_plot_data,
+  aes(
+    x = comparison,
+    y = -log10(p.adj),
+    fill = significance
+  )
+) +
+  geom_col(width = 0.7) +
+  geom_hline(
+    yintercept = -log10(0.05),
+    linetype = "dashed"
+  ) +
+  coord_flip() +
+  labs(
+    title = "Post-hoc Dunn Test by Arrival Region",
+    subtitle = "Benjamini-Hochberg Adjusted P-values",
+    x = "Region Comparison",
+    y = "-log10(Adjusted P-value)",
+    fill = "Result"
+  ) +
+  theme_minimal()
+
+```
+### Hasil Uji Lanjut Post-hoc Dunn Berdasarkan Arrival Region
+
+Berdasarkan hasil uji lanjut Dunn dengan penyesuaian Benjamini-Hochberg, ditemukan tiga pasangan wilayah yang memiliki perbedaan distribusi lounge eligibility rate secara signifikan, yaitu Asia dengan Europe, Europe dengan Middle East, serta Europe dengan North America.
+
+Sementara itu, pasangan Asia dengan Middle East, Asia dengan North America, dan Middle East dengan North America tidak menunjukkan perbedaan yang signifikan secara statistik.
+
+Hasil ini menunjukkan bahwa wilayah Europe memiliki karakteristik lounge eligibility rate yang berbeda dibandingkan ketiga wilayah lainnya. Temuan tersebut juga konsisten dengan hasil statistik deskriptif dan boxplot, yang memperlihatkan bahwa Europe memiliki median eligibility rate paling tinggi.
+
+
+
+Berdasarkan hasil analisis statistik terhadap lounge eligibility rate pada penerbangan British Airways, ditemukan bahwa tidak semua faktor memiliki perbedaan distribusi yang signifikan.
+
+Hasil pengujian menunjukkan bahwa Flight Haul dan Arrival Region memiliki perbedaan yang signifikan secara statistik terhadap lounge eligibility rate. Pengujian Flight Haul menggunakan Welch t-test menghasilkan p-value kurang dari 0,05 dengan effect size sebesar 0,11218 yang termasuk kategori moderate. Sementara itu, pengujian Arrival Region menggunakan Kruskal-Wallis juga menunjukkan hasil signifikan dengan effect size sebesar 0,11212.
+
+Sebaliknya, Day of Week dan Time of Day tidak menunjukkan perbedaan yang signifikan secara statistik. Day of Week menghasilkan p-value sebesar 0,8740, sedangkan Time of Day menghasilkan p-value sebesar 0,2567. Kedua faktor tersebut juga memiliki effect size yang sangat kecil.
+
+Pada analisis berdasarkan Arrival Region, wilayah Europe memiliki rata-rata lounge eligibility rate tertinggi sebesar 21,59%, sedangkan Middle East memiliki rata-rata terendah sebesar 13,19%. Hasil uji lanjut Dunn menunjukkan bahwa perbedaan signifikan terutama ditemukan pada pasangan wilayah yang melibatkan Europe, yaitu Asia dengan Europe, Europe dengan Middle East, dan Europe dengan North America.
+
+Secara keseluruhan, hasil penelitian menunjukkan bahwa Flight Haul dan Arrival Region merupakan faktor yang memiliki perbedaan distribusi lounge eligibility rate secara signifikan dalam analisis ini, sedangkan hari dan waktu penerbangan tidak menunjukkan bukti perbedaan yang signifikan secara statistik.
+```{r}
+flight_sample <- data_eligibility %>%
+  arrange(FLIGHT_DATE, FLIGHT_TIME) %>%
+  group_by(TIME_OF_DAY, HAUL) %>%
+  slice_head(n = 5) %>%
+  ungroup()
+
+# 2. Gabungkan sampel dengan lookup table
+flight_estimation <- flight_sample %>%
+  left_join(
+    eligibility_lookup %>%
+      select(
+        TIME_OF_DAY,
+        HAUL,
+        tier1_pct,
+        tier2_pct,
+        tier3_pct
+      ),
+    by = c("TIME_OF_DAY", "HAUL")
+  )
+
+# 3. Hitung estimasi penumpang eligible per penerbangan
+flight_estimation <- flight_estimation %>%
+  mutate(
+    estimated_tier1 = round(TOTAL_SEATS * tier1_pct / 100),
+    estimated_tier2 = round(TOTAL_SEATS * tier2_pct / 100),
+    estimated_tier3 = round(TOTAL_SEATS * tier3_pct / 100)
+  )
+
+# 4. Tampilkan hasil akhir
+flight_estimation %>%
+  select(
+    FLIGHT_DATE,
+    FLIGHT_TIME,
+    FLIGHT_NO,
+    DEPARTURE_STATION_CD,
+    ARRIVAL_STATION_CD,
+    TIME_OF_DAY,
+    HAUL,
+    TOTAL_SEATS,
+    tier1_pct,
+    tier2_pct,
+    tier3_pct,
+    estimated_tier1,
+    estimated_tier2,
+    estimated_tier3
+  ) %>%
+  print(n = 40)
+```
+
+
+
+```{r}
+
+# Tampilkan kolom eligibility dan estimasi
+flight_estimation %>%
+  select(
+    FLIGHT_NO,
+    TIME_OF_DAY,
+    HAUL,
+    TOTAL_SEATS,
+    tier1_pct,
+    tier2_pct,
+    tier3_pct,
+    estimated_tier1,
+    estimated_tier2,
+    estimated_tier3
+  ) %>%
+  print(n = 40, width = Inf)
+
+```
+
+
+
+```{r}
+
+# Cek missing value pada hasil lookup
+flight_estimation %>%
+  summarise(
+    total_flights = n(),
+    missing_tier1 = sum(is.na(tier1_pct)),
+    missing_tier2 = sum(is.na(tier2_pct)),
+    missing_tier3 = sum(is.na(tier3_pct)),
+    missing_estimation = sum(is.na(estimated_tier1))
+  )
+
+```
+
+```{r}
+
+# ==========================================
+# ESTIMASI ELIGIBILITY SELURUH PENERBANGAN
+# ==========================================
+
+all_flight_estimation <- data_eligibility %>%
+  left_join(
+    eligibility_lookup %>%
+      select(
+        TIME_OF_DAY,
+        HAUL,
+        tier1_pct,
+        tier2_pct,
+        tier3_pct
+      ),
+    by = c("TIME_OF_DAY", "HAUL")
+  ) %>%
+  mutate(
+    estimated_tier1 = round(TOTAL_SEATS * tier1_pct / 100),
+    estimated_tier2 = round(TOTAL_SEATS * tier2_pct / 100),
+    estimated_tier3 = round(TOTAL_SEATS * tier3_pct / 100)
+  )
+
+# Cek jumlah penerbangan dan missing value
+all_flight_estimation %>%
+  summarise(
+    total_flights = n(),
+    missing_lookup = sum(is.na(tier1_pct)),
+    missing_tier1 = sum(is.na(estimated_tier1)),
+    missing_tier2 = sum(is.na(estimated_tier2)),
+    missing_tier3 = sum(is.na(estimated_tier3))
+  )
+
+```
+
+```{r}
+
+# Ringkasan estimasi seluruh penerbangan
+eligibility_summary <- all_flight_estimation %>%
+  group_by(TIME_OF_DAY, HAUL) %>%
+  summarise(
+    total_flights = n(),
+    total_seats = sum(TOTAL_SEATS, na.rm = TRUE),
+    estimated_tier1 = sum(estimated_tier1, na.rm = TRUE),
+    estimated_tier2 = sum(estimated_tier2, na.rm = TRUE),
+    estimated_tier3 = sum(estimated_tier3, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+print(eligibility_summary, n = Inf)
+
+```
+```{r}
+
+# ==========================================
+# VALIDASI DAN EVALUASI HASIL ESTIMASI
+# ==========================================
+
+eligibility_evaluation <- all_flight_estimation %>%
+  group_by(TIME_OF_DAY, HAUL) %>%
+  summarise(
+    total_flights = n(),
+    total_seats = sum(TOTAL_SEATS, na.rm = TRUE),
+
+    tier1_estimated = sum(estimated_tier1, na.rm = TRUE),
+    tier2_estimated = sum(estimated_tier2, na.rm = TRUE),
+    tier3_estimated = sum(estimated_tier3, na.rm = TRUE),
+
+    tier1_rate = tier1_estimated / total_seats * 100,
+    tier2_rate = tier2_estimated / total_seats * 100,
+    tier3_rate = tier3_estimated / total_seats * 100,
+
+    .groups = "drop"
+  )
+
+print(eligibility_evaluation, n = Inf)
+
+```
+```{r}
+
+# Total estimasi seluruh penerbangan
+all_flight_estimation %>%
+  summarise(
+    total_flights = n(),
+    total_seats = sum(TOTAL_SEATS, na.rm = TRUE),
+    total_tier1 = sum(estimated_tier1, na.rm = TRUE),
+    total_tier2 = sum(estimated_tier2, na.rm = TRUE),
+    total_tier3 = sum(estimated_tier3, na.rm = TRUE)
+  )
+
+```
+
+```{r}
+
+# ==========================================
+# REVISED ESTIMATION - WITHOUT EARLY ROUNDING
+# ==========================================
+
+all_flight_estimation <- data_eligibility %>%
+  left_join(
+    eligibility_lookup %>%
+      select(
+        TIME_OF_DAY,
+        HAUL,
+        tier1_pct,
+        tier2_pct,
+        tier3_pct
+      ),
+    by = c("TIME_OF_DAY", "HAUL")
+  ) %>%
+  mutate(
+    estimated_tier1 = TOTAL_SEATS * tier1_pct / 100,
+    estimated_tier2 = TOTAL_SEATS * tier2_pct / 100,
+    estimated_tier3 = TOTAL_SEATS * tier3_pct / 100
+  )
+
+# Ringkasan estimasi setelah agregasi
+final_estimation_summary <- all_flight_estimation %>%
+  group_by(TIME_OF_DAY, HAUL) %>%
+  summarise(
+    total_flights = n(),
+    total_seats = sum(TOTAL_SEATS, na.rm = TRUE),
+    tier1_estimated = round(sum(estimated_tier1, na.rm = TRUE)),
+    tier2_estimated = round(sum(estimated_tier2, na.rm = TRUE)),
+    tier3_estimated = round(sum(estimated_tier3, na.rm = TRUE)),
+    .groups = "drop"
+  )
+
+print(final_estimation_summary, n = Inf)
+
+# Total seluruh penerbangan
+all_flight_estimation %>%
+  summarise(
+    total_flights = n(),
+    total_seats = sum(TOTAL_SEATS, na.rm = TRUE),
+    total_tier1 = round(sum(estimated_tier1, na.rm = TRUE)),
+    total_tier2 = round(sum(estimated_tier2, na.rm = TRUE)),
+    total_tier3 = round(sum(estimated_tier3, na.rm = TRUE))
+  )
+
+```
+```{r}
+
+# ==========================================
+# FINAL LOUNGE ELIGIBILITY SUMMARY
+# ==========================================
+
+final_eligibility_table <- all_flight_estimation %>%
+  group_by(TIME_OF_DAY, HAUL) %>%
+  summarise(
+    total_flights = n(),
+    total_seats = sum(TOTAL_SEATS, na.rm = TRUE),
+
+    tier1_estimated = round(sum(estimated_tier1, na.rm = TRUE)),
+    tier2_estimated = round(sum(estimated_tier2, na.rm = TRUE)),
+    tier3_estimated = round(sum(estimated_tier3, na.rm = TRUE)),
+
+    tier1_rate = sum(estimated_tier1, na.rm = TRUE) /
+      sum(TOTAL_SEATS, na.rm = TRUE) * 100,
+
+    tier2_rate = sum(estimated_tier2, na.rm = TRUE) /
+      sum(TOTAL_SEATS, na.rm = TRUE) * 100,
+
+    tier3_rate = sum(estimated_tier3, na.rm = TRUE) /
+      sum(TOTAL_SEATS, na.rm = TRUE) * 100,
+
+    .groups = "drop"
+  )
+
+print(final_eligibility_table, n = Inf)
+
+```
+
+```{r}
+
+# Cek apakah seluruh kombinasi memiliki hasil
+final_eligibility_table %>%
+  summarise(
+    total_categories = n(),
+    missing_values = sum(is.na(across(everything()))),
+    total_flights = sum(total_flights)
+  )
+
+```
+
+```{r}
+
+# ==========================================
+# PREPARE LOOKUP TABLE FOR FORAGE TEMPLATE
+# ==========================================
+
+lookup_for_template <- eligibility_lookup %>%
+  mutate(
+    Grouping = paste(TIME_OF_DAY, HAUL, sep = " - ")
+  ) %>%
+  select(
+    Grouping,
+    TIME_OF_DAY,
+    HAUL,
+    tier1_pct,
+    tier2_pct,
+    tier3_pct
+  ) %>%
+  arrange(
+    factor(TIME_OF_DAY,
+           levels = c("Morning", "Lunchtime",
+                      "Afternoon", "Evening")),
+    HAUL
+  )
+
+print(lookup_for_template, n = Inf)
+
+```
+```{r}
+
+# ==========================================
+# COMPLETE OFFICIAL FORAGE TEMPLATE
+# ==========================================
+
+library(dplyr)
+library(openxlsx)
+
+# 1. Buat contoh destinasi dari data penerbangan
+destination_examples <- data_eligibility %>%
+  group_by(TIME_OF_DAY, HAUL) %>%
+  summarise(
+    destinations = paste(
+      head(unique(na.omit(ARRIVAL_STATION_CD)), 5),
+      collapse = ", "
+    ),
+    .groups = "drop"
+  )
+
+# 2. Siapkan tabel lookup
+lookup_final <- eligibility_lookup %>%
+  left_join(
+    destination_examples,
+    by = c("TIME_OF_DAY", "HAUL")
+  ) %>%
+  mutate(
+    Grouping = paste(TIME_OF_DAY, HAUL, sep = " - "),
+    Notes = "Estimated from historical flight eligibility data."
+  ) %>%
+  transmute(
+    Grouping,
+    `Example Destinations` = destinations,
+    `Tier 1 %` = tier1_pct / 100,
+    `Tier 2 %` = tier2_pct / 100,
+    `Tier 3 %` = tier3_pct / 100,
+    Notes
+  )
+
+# 3. Pilih template Excel asli
+template_path <- file.choose()
+
+# 4. Buka workbook asli
+wb <- loadWorkbook(template_path)
+
+# 5. Masukkan lookup ke sheet pertama
+writeData(
+  wb,
+  sheet = "Lounge Eligibility Lookup Table",
+  x = lookup_final,
+  startRow = 11,
+  startCol = 4,
+  colNames = FALSE
+)
+
+# Format kolom persentase di Excel
+addStyle(
+  wb,
+  sheet = "Lounge Eligibility Lookup Table",
+  style = createStyle(numFmt = "0.000%"),
+  rows = 11:18,
+  cols = 6:8,
+  gridExpand = TRUE,
+  stack = TRUE
+)
+
+# 6. Isi jawaban Justification
+justification_answers <- data.frame(
+  Response = c(
+    paste(
+      "Flights were grouped using two variables:",
+      "TIME_OF_DAY (Morning, Lunchtime, Afternoon, Evening)",
+      "and HAUL (SHORT or LONG). This produced eight groups."
+    ),
+    paste(
+      "This grouping captures differences in departure periods",
+      "and flight haul, allowing eligibility rates to be estimated",
+      "for more specific flight categories rather than using one",
+      "overall average for all flights."
+    ),
+    paste(
+      "Historical eligibility patterns are assumed to be a useful",
+      "proxy for future flights within the same group. Seat capacity",
+      "is used as the denominator, and eligibility rates are assumed",
+      "to remain reasonably consistent within each category."
+    ),
+    paste(
+      "For future schedules, flights can be assigned to the same",
+      "TIME_OF_DAY and HAUL categories. The corresponding lookup",
+      "percentages can then be applied to their seat capacity.",
+      "The lookup should be recalculated periodically when new",
+      "eligibility or flight schedule data becomes available."
+    )
+  )
+)
+
+writeData(
+  wb,
+  sheet = "Justification",
+  x = justification_answers,
+  startRow = 12,
+  startCol = 4,
+  colNames = FALSE
+)
+
+# 7. Simpan sebagai salinan template yang sudah terisi
+output_path <- file.path(
+  dirname(template_path),
+  "British_Airways_Lounge_Lookup_Completed_R.xlsx"
+)
+
+saveWorkbook(wb, output_path, overwrite = TRUE)
+
+cat("Template berhasil diisi!\n")
+cat("Lokasi file:", output_path)
+
+```
+
+```{r}
+
+write.csv(
+  final_eligibility_table,
+  "final_eligibility_table.csv",
+  row.names = FALSE
+)
+
+write.csv(
+  eligibility_evaluation,
+  "passenger_estimation.csv",
+  row.names = FALSE
+)
+
+```
+
