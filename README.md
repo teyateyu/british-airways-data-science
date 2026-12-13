@@ -175,3 +175,12 @@ This project was completed as part of a Forage job simulation. It is an educatio
 **Program:** British Airways Data Science Job Simulation – Forage
 
 **Tools:** R, RStudio, R Markdown, GitHub
+
+## Project Report
+
+The complete analysis report is available below:
+
+- [View PDF Report](reports/British_Airways_Report.pdf)
+- [View HTML Analysis](reports/BritishAirways.html)
+- [View R Markdown Source](analysis/BritishAirways.Rmd)
+
