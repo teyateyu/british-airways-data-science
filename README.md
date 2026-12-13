@@ -50,6 +50,32 @@ This resulted in eight flight categories for the eligibility analysis.
 - Applied the lookup approach across the full flight schedule.
 - Estimated potentially eligible passengers across Tier 1, Tier 2, and Tier 3 categories.
 
+## Project Visualizations
+
+### 1. Flight Distribution by Time of Day
+
+![Flight Distribution by Time of Day](screenshots/01-flight-distribution-time.png)
+
+### 2. Flight Distribution by Haul
+
+![Flight Distribution by Haul](screenshots/02-flight-distribution-haul.png)
+
+### 3. Lounge Eligibility Lookup
+
+The eligibility lookup table contains eight flight categories based on Time of Day and Haul.
+
+[View Eligibility Lookup Table (CSV)](screenshots/03-eligibility-lookup.csv)
+
+### 4. Passenger Estimation
+
+Passenger eligibility estimates are summarized across Tier 1, Tier 2, and Tier 3.
+
+[View Passenger Estimation Results (CSV)](screenshots/04-passenger-estimation.csv)
+
+### 5. Flight Distribution by Arrival Region
+
+![Flight Distribution by Arrival Region](screenshots/05-arrival-region.png)
+
 ## What I Learned
 
 - Data cleaning and preprocessing using R.
