@@ -1,2 +1,66 @@
-# british-airways-data-science
-British Airways Data Science Job Simulation – Forage | Flight Data Analysis and Lounge Eligibility Estimation using R.
+# British Airways – Data Science Job Simulation
+
+**Forage Virtual Job Simulation | Data Analysis with R**
+
+## Project Overview
+
+This project was completed as part of the British Airways Data Science Job Simulation on Forage.
+
+The project focuses on analyzing historical flight schedule data to understand lounge eligibility patterns and develop an estimation approach for potentially eligible passengers.
+
+## Objectives
+
+- Explore and understand flight schedule data.
+- Perform data cleaning and preprocessing.
+- Identify lounge eligibility patterns across different flight categories.
+- Develop a lounge eligibility lookup table.
+- Estimate potentially eligible passengers based on flight characteristics.
+
+## Tools & Technologies
+
+- R Programming
+- RStudio
+- R Markdown
+- dplyr
+- Microsoft Excel
+- Exploratory Data Analysis (EDA)
+
+## Methodology
+
+1. Data inspection and preprocessing.
+2. Exploratory Data Analysis.
+3. Flight segmentation based on Time of Day and Haul.
+4. Lounge eligibility rate calculation.
+5. Development of an eight-category eligibility lookup table.
+6. Estimation of eligible passengers across flight schedules.
+
+## Flight Segmentation
+
+Flights were categorized using two dimensions:
+
+- **Time of Day:** Morning, Lunchtime, Afternoon, and Evening.
+- **Haul:** Short and Long.
+
+This resulted in eight flight categories for the eligibility analysis.
+
+## Key Results
+
+- Analyzed 10,000 flight records.
+- Developed an eligibility lookup table covering eight flight categories.
+- Applied the lookup approach across the full flight schedule.
+- Estimated potentially eligible passengers across Tier 1, Tier 2, and Tier 3 categories.
+
+## What I Learned
+
+- Data cleaning and preprocessing using R.
+- Exploratory data analysis and statistical interpretation.
+- Group-based analysis and eligibility rate estimation.
+- Translating analytical findings into a practical lookup approach.
+- Communicating data insights through structured documentation.
+
+## Disclaimer
+
+This project was completed as part of a Forage job simulation. It is an educational project and does not represent actual internal British Airways business operations or official passenger eligibility figures.
+
+**Program:** British Airways Data Science Job Simulation  
+**Platform:** Forage
