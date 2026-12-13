@@ -96,6 +96,55 @@ Passenger eligibility estimates are summarized across Tier 1, Tier 2, and Tier 3
 ### 4. Analytical Outcome
 The analysis produced an eight-category eligibility lookup based on Time of Day and Haul. This lookup was used to estimate potentially eligible passengers across three tiers.
 
+## Analysis Workflow
+
+The project was conducted through the following analytical stages:
+
+1. **Data Understanding** – Explored the flight schedule dataset and identified relevant variables.
+2. **Data Cleaning and Preprocessing** – Prepared the dataset and calculated total seat capacity and passenger eligibility estimates.
+3. **Exploratory Data Analysis (EDA)** – Examined flight distributions across time of day, haul type, aircraft type, and arrival region.
+4. **Statistical Analysis** – Applied statistical tests to investigate differences in eligibility patterns across flight categories.
+5. **Eligibility Lookup Development** – Created an eight-category lookup table based on Time of Day and Haul.
+6. **Passenger Estimation** – Estimated potentially eligible passengers across Tier 1, Tier 2, and Tier 3.
+
+## Skills Demonstrated
+
+- Data Cleaning and Preprocessing
+- Exploratory Data Analysis (EDA)
+- Statistical Hypothesis Testing
+- Data Visualization
+- Data Aggregation
+- Passenger Eligibility Estimation
+- R Programming and R Markdown
+
+## Conclusion
+
+This project demonstrates how historical flight schedule data can be analyzed to identify patterns related to lounge eligibility.
+
+The analysis highlights several important findings:
+
+- Short-haul flights consistently show higher Tier 1 eligibility percentages than long-haul flights across all time periods.
+- Morning–SHORT flights have the highest estimated number of Tier 1 eligible passengers among the eight flight categories.
+- Lunchtime–SHORT flights have the highest Tier 1 eligibility rate, while Lunchtime–LONG flights have the lowest.
+- Flight characteristics, particularly the combination of Time of Day and Haul, provide useful information for developing a lounge eligibility lookup table.
+
+The resulting lookup table can serve as an estimation reference for identifying potentially eligible passengers and supporting lounge capacity planning.
+
+The estimates in this project are analytical estimates based on the available flight schedule data and eligibility lookup rates, rather than confirmed actual lounge usage.
+
+## Learning Outcomes
+
+Through this project, I gained practical experience in:
+
+- Working with real-world flight schedule data.
+- Cleaning, transforming, and preparing datasets using R.
+- Performing exploratory data analysis and statistical testing.
+- Creating visualizations to communicate analytical findings.
+- Developing lookup tables to support data-driven estimation.
+- Translating analytical results into practical business insights.
+
+This project strengthened my understanding of how data science can support operational analysis and business decision-making.
+
 ## What I Learned
 
 - Data cleaning and preprocessing using R.
@@ -110,3 +159,11 @@ This project was completed as part of a Forage job simulation. It is an educatio
 
 **Program:** British Airways Data Science Job Simulation  
 **Platform:** Forage
+
+## Project Repository
+
+**GitHub:** [British Airways – Data Science Job Simulation](https://github.com/teyateyu/british-airways-data-science)
+
+**Program:** British Airways Data Science Job Simulation – Forage
+
+**Tools:** R, RStudio, R Markdown, GitHub
