@@ -64,17 +64,20 @@ This resulted in eight flight categories for the eligibility analysis.
 
 The eligibility lookup table contains eight flight categories based on Time of Day and Haul.
 
-[View Eligibility Lookup Table (CSV)](screenshots/03-eligibility-lookup.csv)
+[View Eligibility Lookup Table (CSV)](output/lounge_eligibility_lookup.csv)
 
 ### 4. Passenger Estimation
 
 Passenger eligibility estimates are summarized across Tier 1, Tier 2, and Tier 3.
 
-[View Passenger Estimation Results (CSV)](screenshots/04-passenger-estimation.csv)
+[View Passenger Estimation Results (CSV)](output/passenger_estimation.csv)
 
 ### 5. Flight Distribution by Arrival Region
 
 ![Flight Distribution by Arrival Region](screenshots/05-arrival-region.png)
+
+### 6. Final Eligibility Table
+[View Final Eligibility Tables (CSV)](output/final_eligibility_table.csv)
 
 ## Key Findings
 
