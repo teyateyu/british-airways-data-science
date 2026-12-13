@@ -76,6 +76,26 @@ Passenger eligibility estimates are summarized across Tier 1, Tier 2, and Tier 3
 
 ![Flight Distribution by Arrival Region](screenshots/05-arrival-region.png)
 
+## Key Findings
+
+### 1. Flight Distribution
+- Morning accounts for the largest share of flights at 35.30%.
+- Evening ranks second, accounting for 29.73% of flights.
+- Lunchtime has the smallest share at 11.92%.
+
+### 2. Flight Haul
+- Short-haul flights represent 59.75% of the dataset.
+- Long-haul flights account for the remaining 40.25%.
+- Short-haul flights exceed long-haul flights by 1,950 flights.
+
+### 3. Lounge Eligibility Patterns
+- Short-haul flights show higher Tier 1 eligibility percentages than long-haul flights across all time periods.
+- The highest Tier 1 eligibility rate is observed in Lunchtime–SHORT flights (0.3941%).
+- The lowest Tier 1 eligibility rate is observed in Lunchtime–LONG flights (0.1768%).
+
+### 4. Analytical Outcome
+The analysis produced an eight-category eligibility lookup based on Time of Day and Haul. This lookup was used to estimate potentially eligible passengers across three tiers.
+
 ## What I Learned
 
 - Data cleaning and preprocessing using R.
