@@ -153,6 +153,14 @@ This project strengthened my understanding of how data science can support opera
 - Translating analytical findings into a practical lookup approach.
 - Communicating data insights through structured documentation.
 
+## Dataset Notice
+
+The original flight schedule dataset was provided as part of the British Airways Data Science Job Simulation on Forage.
+
+The raw dataset is not included in this public repository. The R Markdown source code is shared for educational and portfolio demonstration purposes.
+
+To reproduce the analysis, the original dataset must be obtained through the authorized Forage program and placed in the appropriate working directory.
+
 ## Disclaimer
 
 This project was completed as part of a Forage job simulation. It is an educational project and does not represent actual internal British Airways business operations or official passenger eligibility figures.
